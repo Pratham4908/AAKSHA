@@ -6,18 +6,25 @@ import { apiClient, buildUserCoachContext } from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { BeforeAfterResult } from '../../types';
+import { generateSampleSceneDataUrl } from '../../utils/samplePhotos';
 import { saveLocalSession } from '../../utils/localHistory';
 import { saveCloudSession } from '../../services/firestoreService';
 
-export function BeforeAfterStudio() {
+export function BeforeAfterStudio({ initialBeforeImage }: { initialBeforeImage?: string | null }) {
   const { user, preferences } = useAuth();
   const { showToast } = useToast();
 
-  const [beforeImg, setBeforeImg] = useState<string | null>(null);
+  const [beforeImg, setBeforeImg] = useState<string | null>(initialBeforeImage || null);
   const [afterImg, setAfterImg] = useState<string | null>(null);
   const [sliderPct, setSliderPct] = useState(50);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<BeforeAfterResult | null>(null);
+
+  const handleLoadSamplePair = () => {
+    setBeforeImg(generateSampleSceneDataUrl('backlit_before'));
+    setAfterImg(generateSampleSceneDataUrl('window_after'));
+    setResult(null);
+  };
 
   const handleUpload = (slot: 'before' | 'after') => async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -86,15 +93,24 @@ export function BeforeAfterStudio() {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={!beforeImg || !afterImg || loading}
-          onClick={handleAnalyze}
-          className="theme-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm disabled:opacity-45"
-        >
-          <Sparkles className="h-4 w-4" />
-          {loading ? 'Analyzing Delta...' : 'Analyze Improvements'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleLoadSamplePair}
+            className="theme-btn-secondary rounded-xl px-3.5 py-2.5 text-xs font-medium"
+          >
+            Load Sample Before & After
+          </button>
+          <button
+            type="button"
+            disabled={!beforeImg || !afterImg || loading}
+            onClick={handleAnalyze}
+            className="theme-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm disabled:opacity-45"
+          >
+            <Sparkles className="h-4 w-4" />
+            {loading ? 'Analyzing Delta...' : 'Analyze Improvements'}
+          </button>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">

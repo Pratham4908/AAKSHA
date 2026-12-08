@@ -52,5 +52,7 @@ describe('analyzeImagePixels', () => {
     expect(res.lightingType).toBe('Balanced Natural');
     expect(res.lightingScore).toBeGreaterThanOrEqual(80);
     expect(res.backgroundClutterScore).toBeGreaterThanOrEqual(85);
+    expect(res.histogramBins).toHaveLength(16);
+    expect(Math.max(...res.histogramBins)).toBe(100);
   });
 });

@@ -32,6 +32,7 @@ export function GoldenHourGuide({ onRequestLocation }: GoldenHourGuideProps) {
   const [cityQuery, setCityQuery] = useState('');
   const [report, setReport] = useState<GoldenHourReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lightSetup, setLightSetup] = useState<'front' | 'side45' | 'backlight'>('side45');
 
   const loadReport = async (lat: number, lng: number) => {
     setLoading(true);
@@ -319,6 +320,80 @@ export function GoldenHourGuide({ onRequestLocation }: GoldenHourGuideProps) {
                 </div>
               );
             })}
+          </div>
+
+          {/* Sun-to-Camera Position Simulator */}
+          <div className="studio-card rounded-2xl p-5 grid gap-5 md:grid-cols-12 items-center">
+            <div className="space-y-3 md:col-span-7">
+              <div className="text-xs font-semibold uppercase tracking-wider theme-text-accent">
+                Interactive Sun-to-Camera Setup Guide
+              </div>
+              <h3 className="text-base font-bold theme-text-primary">
+                Where Should You Stand Relative to the Sun ({report.windows.eveningGoldenHour.sunAzimuthCompass})?
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: 'side45', label: '45° Side Sculpt (Best)' },
+                    { id: 'front', label: 'Front Glow' },
+                    { id: 'backlight', label: 'Backlit Hair Rim' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLightSetup(opt.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                      lightSetup === opt.id
+                        ? 'theme-pill-accent font-semibold'
+                        : 'theme-btn-secondary theme-text-muted'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs leading-relaxed theme-text-secondary">
+                {lightSetup === 'side45'
+                  ? `Place the sun at 45° to the side of your subject (${report.windows.eveningGoldenHour.sunAzimuthCompass}). This adds gentle natural depth across cheekbones without harsh squinting.`
+                  : lightSetup === 'front'
+                    ? `Stand with your back toward ${report.windows.eveningGoldenHour.sunAzimuthCompass} so warm golden light falls evenly across your subject’s face (keep sun below 15° so they don’t squint).`
+                    : `Put the sun directly behind your subject (${report.windows.eveningGoldenHour.sunAzimuthCompass}) and tap-to-expose slightly down on their face for a dreamy glowing hair rim or dramatic silhouette.`}
+              </p>
+            </div>
+
+            <div className="flex justify-center md:col-span-5">
+              <svg viewBox="0 0 220 140" className="h-36 w-56 rounded-2xl theme-bg-subtle border theme-border p-2">
+                {/* Sun */}
+                <circle
+                  cx={lightSetup === 'front' ? 182 : lightSetup === 'side45' ? 170 : 38}
+                  cy={lightSetup === 'side45' ? 28 : 70}
+                  r="14"
+                  fill="var(--accent)"
+                />
+                <text
+                  x={lightSetup === 'front' ? 182 : lightSetup === 'side45' ? 170 : 38}
+                  y={lightSetup === 'side45' ? 32 : 74}
+                  textAnchor="middle"
+                  fill="var(--accent-fg)"
+                  fontSize="8"
+                  fontWeight="800"
+                >
+                  SUN
+                </text>
+                {/* Subject in center */}
+                <circle cx="110" cy="70" r="14" fill="var(--bg-surface-elevated)" stroke="var(--success)" strokeWidth="2" />
+                <text x="110" y="73" textAnchor="middle" fill="var(--text-primary)" fontSize="8" fontWeight="700">
+                  SUBJ
+                </text>
+                {/* Camera on right */}
+                <rect x="166" y="102" width="32" height="20" rx="5" fill="var(--bg-surface-elevated)" stroke="var(--accent)" strokeWidth="1.5" />
+                <text x="182" y="115" textAnchor="middle" fill="var(--text-primary)" fontSize="8" fontWeight="700">
+                  CAM
+                </text>
+                <line x1="166" y1="106" x2="122" y2="76" stroke="var(--success)" strokeDasharray="3 3" strokeWidth="1.5" />
+              </svg>
+            </div>
           </div>
 
           <div className="studio-card rounded-2xl p-5">

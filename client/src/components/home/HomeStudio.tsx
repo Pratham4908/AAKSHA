@@ -262,6 +262,54 @@ export function HomeStudio({ onNavigate, onReplayOnboarding }: HomeStudioProps) 
           })}
         </motion.div>
       </section>
+
+      {/* Quick Situation Troubleshooter */}
+      <section className="studio-card rounded-3xl p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-bold theme-text-primary">
+              Quick Situation Troubleshooter
+            </h2>
+            <p className="text-xs theme-text-muted">
+              Stuck on a tricky shot right now? Pick what looks off and jump straight to the fix.
+            </p>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          {[
+            {
+              problem: 'Face looks dark / shadowed',
+              fix: 'Turn 45° toward window or open sky — check live backlight meter.',
+              target: 'live' as NavTab,
+            },
+            {
+              problem: 'Not sure how to stand',
+              fix: 'Overlay a natural pose ghost silhouette directly on your viewfinder.',
+              target: 'poses' as NavTab,
+            },
+            {
+              problem: 'Harsh midday sun overhead',
+              fix: 'Check today’s Golden Hour window & 45° side-light sun compass.',
+              target: 'golden_hour' as NavTab,
+            },
+            {
+              problem: 'Took 3 shots — which is best?',
+              fix: 'Rank lighting, framing & background cleanliness side by side.',
+              target: 'best_shot' as NavTab,
+            },
+          ].map((item) => (
+            <button
+              key={item.problem}
+              type="button"
+              onClick={() => onNavigate(item.target)}
+              className="studio-card-interactive rounded-2xl theme-bg-subtle border theme-border p-3.5 text-left"
+            >
+              <div className="font-semibold theme-text-accent">{item.problem}</div>
+              <p className="mt-1 theme-text-secondary leading-relaxed">{item.fix}</p>
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

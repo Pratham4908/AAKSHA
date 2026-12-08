@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  Columns2,
   Eye,
   Grid3X3,
   ImagePlus,
@@ -11,10 +12,12 @@ import {
   Sun,
   Upload,
   Volume2,
+  Wand2,
 } from 'lucide-react';
 import { compressImageFile, loadHtmlImage } from '../../utils/imageHelpers';
 import { analyzeImagePixels, extractImageDataFromSource } from '../../utils/lightingAnalyzer';
 import { evaluatePoseGeometry } from '../../utils/poseGeometry';
+import { generateSampleSceneDataUrl, type SampleSceneId } from '../../utils/samplePhotos';
 import { detectPoseOnImageElement } from '../../services/mediapipeService';
 import { apiClient, buildUserCoachContext } from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
@@ -33,6 +36,7 @@ import type {
 
 interface PhotoAnalysisStudioProps {
   initialImageDataUrl?: string | null;
+  onSendToBeforeAfter?: (beforeDataUrl: string) => void;
 }
 
 const SCAN_STAGES = [
@@ -42,7 +46,16 @@ const SCAN_STAGES = [
   'Crafting actionable camera & pose tips...',
 ];
 
-export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudioProps) {
+const SAMPLE_PILLS: Array<{ id: SampleSceneId; label: string }> = [
+  { id: 'backlit_before', label: 'Backlit Portrait' },
+  { id: 'golden_park_portrait', label: 'Golden Hour Park' },
+  { id: 'cluttered_street_take', label: 'Busy Background' },
+];
+
+export function PhotoAnalysisStudio({
+  initialImageDataUrl,
+  onSendToBeforeAfter,
+}: PhotoAnalysisStudioProps) {
   const { user, preferences } = useAuth();
   const { showToast } = useToast();
 
@@ -50,6 +63,7 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
   const [category, setCategory] = useState<PhotoCategory>(preferences.defaultCategory);
   const [goal, setGoal] = useState('Natural portrait / social media');
   const [showOverlayGrid, setShowOverlayGrid] = useState(true);
+  const [previewLightFix, setPreviewLightFix] = useState(false);
 
   const [localLight, setLocalLight] = useState<LightingTelemetry | null>(null);
   const [localPose, setLocalPose] = useState<PoseGeometryTelemetry | null>(null);
@@ -86,6 +100,15 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
     }
   };
 
+  const loadSample = async (id: SampleSceneId) => {
+    const sampleUrl = generateSampleSceneDataUrl(id);
+    if (!sampleUrl) return;
+    setImageDataUrl(sampleUrl);
+    setAnalysis(null);
+    setPreviewLightFix(false);
+    await runLocalPreScan(sampleUrl);
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -93,6 +116,7 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
       const compressed = await compressImageFile(file, 1200, 0.85);
       setImageDataUrl(compressed);
       setAnalysis(null);
+      setPreviewLightFix(false);
       await runLocalPreScan(compressed);
     } catch {
       showToast('Could not read the selected photo.', 'error');
@@ -101,7 +125,7 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
 
   const handleRunGeminiAnalysis = async () => {
     if (!imageDataUrl) {
-      showToast('Upload or capture a photo first.', 'info');
+      showToast('Upload or load a sample photo first.', 'info');
       return;
     }
 
@@ -161,6 +185,19 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
     }
   };
 
+  // Non-destructive photographic exposure preview filter based on detected lighting condition
+  const getPreviewFilterStyle = (): string => {
+    if (!previewLightFix) return 'none';
+    const cond = analysis?.lighting.condition;
+    if (cond === 'backlit' || cond === 'low_light' || localLight?.lightingType === 'Low Light' || localLight?.backlightRisk === 'high') {
+      return 'brightness(1.22) contrast(1.06) saturate(1.06)';
+    }
+    if (cond === 'harsh_sunlight' || localLight?.lightingType === 'Harsh Highlights') {
+      return 'brightness(0.94) contrast(0.92) saturate(1.05)';
+    }
+    return 'brightness(1.06) contrast(1.08) saturate(1.05)';
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -173,7 +210,7 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
             AI Photo Analysis
           </h2>
           <p className="mt-1 text-sm theme-text-secondary">
-            Upload any photo for actionable feedback on lighting, headroom, camera angle, background distractions, and natural poses.
+            Upload any photo (or try a built-in sample) for lighting, headroom, camera angle, background clutter, and pose coaching.
           </p>
         </div>
 
@@ -195,54 +232,83 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
         </div>
       </div>
 
-      {/* Category & Goal Bar */}
-      <div className="studio-card rounded-2xl p-4 grid gap-3 sm:grid-cols-3">
-        <div>
-          <label className="mb-1 block text-[11px] font-medium theme-text-muted">Shot Category</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as PhotoCategory)}
-            className="theme-input w-full rounded-xl px-3 py-2 text-xs"
-          >
-            <option value="auto">Auto-Detect</option>
-            <option value="selfie">Selfie</option>
-            <option value="portrait">Portrait</option>
-            <option value="full_body">Full Body</option>
-            <option value="professional">Professional / Headshot</option>
-            <option value="group">Group Photo</option>
-            <option value="scenic">Scenic / Landscape</option>
-          </select>
+      {/* Category, Goal & Sample Quick-Load */}
+      <div className="studio-card rounded-2xl p-4 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium theme-text-muted">Shot Category</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as PhotoCategory)}
+              className="theme-input w-full rounded-xl px-3 py-2 text-xs"
+            >
+              <option value="auto">Auto-Detect</option>
+              <option value="selfie">Selfie</option>
+              <option value="portrait">Portrait</option>
+              <option value="full_body">Full Body</option>
+              <option value="professional">Professional / Headshot</option>
+              <option value="group">Group Photo</option>
+              <option value="scenic">Scenic / Landscape</option>
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[11px] font-medium theme-text-muted">
+              Your Goal for This Shot
+            </label>
+            <input
+              type="text"
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              placeholder="e.g., LinkedIn profile, warm travel memory, natural candid..."
+              className="theme-input w-full rounded-xl px-3 py-2 text-xs"
+            />
+          </div>
         </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1 block text-[11px] font-medium theme-text-muted">
-            Your Goal for This Shot
-          </label>
-          <input
-            type="text"
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            placeholder="e.g., LinkedIn profile, warm travel memory, natural candid..."
-            className="theme-input w-full rounded-xl px-3 py-2 text-xs"
-          />
+
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t theme-border text-xs">
+          <span className="theme-text-muted">Try instant sample:</span>
+          {SAMPLE_PILLS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => loadSample(s.id)}
+              className="theme-btn-secondary rounded-full px-3 py-1 text-[11px] font-medium"
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
-        {/* Left: Photo Preview + Optical Scan Animation */}
         <div className="space-y-4 lg:col-span-5">
           <div className="studio-card overflow-hidden rounded-2xl p-3">
-            <div className="mb-2 flex items-center justify-between text-xs theme-text-muted">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs theme-text-muted">
               <span>Preview & Framing Grid</span>
-              <button
-                type="button"
-                onClick={() => setShowOverlayGrid((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
-                  showOverlayGrid ? 'theme-pill-accent' : 'theme-bg-subtle theme-text-muted'
-                }`}
-              >
-                <Grid3X3 className="h-3.5 w-3.5" />
-                Grid {showOverlayGrid ? 'On' : 'Off'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                {imageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewLightFix((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                      previewLightFix ? 'theme-pill-success' : 'theme-bg-subtle theme-text-muted'
+                    }`}
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    {previewLightFix ? 'Exposure Fix Preview' : 'Preview Light Fix'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowOverlayGrid((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                    showOverlayGrid ? 'theme-pill-accent' : 'theme-bg-subtle theme-text-muted'
+                  }`}
+                >
+                  <Grid3X3 className="h-3.5 w-3.5" />
+                  Grid
+                </button>
+              </div>
             </div>
 
             {imageDataUrl ? (
@@ -254,6 +320,7 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
                   transition={{ duration: 0.3 }}
                   src={imageDataUrl}
                   alt="Uploaded for photography analysis"
+                  style={{ filter: getPreviewFilterStyle(), transition: 'filter 280ms ease' }}
                   className="max-h-[430px] w-full object-contain mx-auto"
                 />
                 {showOverlayGrid && !analyzing && (
@@ -266,7 +333,6 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
                   />
                 )}
 
-                {/* Optical Scanning Beam Animation during Gemini analysis */}
                 <AnimatePresence>
                   {analyzing && (
                     <motion.div
@@ -279,23 +345,10 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
                         className="animate-scan-beam absolute inset-x-0 h-1 shadow-[0_0_24px_4px_var(--accent)]"
                         style={{ backgroundColor: 'var(--accent)' }}
                       />
-                      {/* Glowing corner scanner brackets */}
-                      <div
-                        className="absolute left-4 top-4 h-6 w-6 border-l-2 border-t-2 rounded-tl"
-                        style={{ borderColor: 'var(--accent)' }}
-                      />
-                      <div
-                        className="absolute right-4 top-4 h-6 w-6 border-r-2 border-t-2 rounded-tr"
-                        style={{ borderColor: 'var(--accent)' }}
-                      />
-                      <div
-                        className="absolute bottom-4 left-4 h-6 w-6 border-b-2 border-l-2 rounded-bl"
-                        style={{ borderColor: 'var(--accent)' }}
-                      />
-                      <div
-                        className="absolute bottom-4 right-4 h-6 w-6 border-b-2 border-r-2 rounded-br"
-                        style={{ borderColor: 'var(--accent)' }}
-                      />
+                      <div className="absolute left-4 top-4 h-6 w-6 border-l-2 border-t-2 rounded-tl" style={{ borderColor: 'var(--accent)' }} />
+                      <div className="absolute right-4 top-4 h-6 w-6 border-r-2 border-t-2 rounded-tr" style={{ borderColor: 'var(--accent)' }} />
+                      <div className="absolute bottom-4 left-4 h-6 w-6 border-b-2 border-l-2 rounded-bl" style={{ borderColor: 'var(--accent)' }} />
+                      <div className="absolute bottom-4 right-4 h-6 w-6 border-b-2 border-r-2 rounded-br" style={{ borderColor: 'var(--accent)' }} />
                       <div className="absolute inset-x-4 bottom-5 flex justify-center">
                         <span className="rounded-full bg-black/80 border border-white/15 px-3.5 py-1.5 text-xs font-medium text-white shadow-lg">
                           {SCAN_STAGES[scanStageIdx]}
@@ -310,7 +363,7 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
                 <Upload className="h-8 w-8 theme-text-accent mb-3" />
                 <span className="text-sm font-semibold theme-text-primary">Drop or Upload a Photo</span>
                 <span className="mt-1 text-xs theme-text-muted">
-                  Instant local light & MediaPipe scan runs first before sending a compressed image on demand.
+                  Or click one of the built-in sample scenes above to test AI Photo Analysis instantly.
                 </span>
                 <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
               </label>
@@ -353,7 +406,6 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
           )}
         </div>
 
-        {/* Right: Structured AI Coaching Breakdown */}
         <div className="space-y-4 lg:col-span-7">
           {!analysis ? (
             <div className="studio-card rounded-2xl p-8 text-center space-y-2">
@@ -383,14 +435,26 @@ export function PhotoAnalysisStudio({ initialImageDataUrl }: PhotoAnalysisStudio
                       {analysis.sceneSummary}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => speechCoach.speak(analysis.spokenSummary, { force: true })}
-                    className="theme-pill-accent inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium hover:opacity-90"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                    Read Aloud
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => speechCoach.speak(analysis.spokenSummary, { force: true })}
+                      className="theme-pill-accent inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium hover:opacity-90"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Read Aloud
+                    </button>
+                    {imageDataUrl && onSendToBeforeAfter && (
+                      <button
+                        type="button"
+                        onClick={() => onSendToBeforeAfter(imageDataUrl)}
+                        className="theme-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium"
+                      >
+                        <Columns2 className="h-3.5 w-3.5 theme-text-accent" />
+                        Retake in B/A
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="mt-5 grid grid-cols-4 gap-3 border-t theme-border pt-4">

@@ -1,8 +1,10 @@
 import { motion } from 'framer-motion';
+import type { CompositionGridMode } from '../../types';
 import type { PoseTemplate } from '../../utils/poseLibrary';
 
 interface ViewfinderOverlaysProps {
-  showGrid: boolean;
+  showGrid?: boolean;
+  gridMode?: CompositionGridMode;
   showPoseGhost: boolean;
   activePose?: PoseTemplate;
   horizonTiltDeg?: number;
@@ -12,7 +14,8 @@ interface ViewfinderOverlaysProps {
 }
 
 export function ViewfinderOverlays({
-  showGrid,
+  showGrid = true,
+  gridMode,
   showPoseGhost,
   activePose,
   horizonTiltDeg = 0,
@@ -20,30 +23,61 @@ export function ViewfinderOverlays({
   readyToShoot = false,
   showFocusBracket = true,
 }: ViewfinderOverlaysProps) {
+  const effectiveGrid: CompositionGridMode = gridMode ?? (showGrid ? 'thirds' : 'off');
   const isLevel = Math.abs(horizonTiltDeg) <= 4;
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {/* Rule of Thirds Grid with subtle fade-in */}
-      {showGrid && (
+      {effectiveGrid !== 'off' && (
         <motion.svg
+          key={effectiveGrid}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: 0.35 }}
+          transition={{ duration: 0.28 }}
           className="h-full w-full"
           viewBox="0 0 300 300"
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <line x1="100" y1="0" x2="100" y2="300" stroke="rgba(255,255,255,0.22)" strokeWidth="0.6" />
-          <line x1="200" y1="0" x2="200" y2="300" stroke="rgba(255,255,255,0.22)" strokeWidth="0.6" />
-          <line x1="0" y1="100" x2="300" y2="100" stroke="rgba(255,255,255,0.22)" strokeWidth="0.6" />
-          <line x1="0" y1="200" x2="300" y2="200" stroke="rgba(255,255,255,0.22)" strokeWidth="0.6" />
+          {effectiveGrid === 'thirds' && (
+            <>
+              <line x1="100" y1="0" x2="100" y2="300" stroke="rgba(255,255,255,0.24)" strokeWidth="0.6" />
+              <line x1="200" y1="0" x2="200" y2="300" stroke="rgba(255,255,255,0.24)" strokeWidth="0.6" />
+              <line x1="0" y1="100" x2="300" y2="100" stroke="rgba(255,255,255,0.24)" strokeWidth="0.6" />
+              <line x1="0" y1="200" x2="300" y2="200" stroke="rgba(255,255,255,0.24)" strokeWidth="0.6" />
+              {[100, 200].map((x) =>
+                [100, 200].map((y) => (
+                  <circle key={`${x}-${y}`} cx={x} cy={y} r="2.2" fill="rgba(251,191,36,0.65)" />
+                ))
+              )}
+            </>
+          )}
 
-          {[100, 200].map((x) =>
-            [100, 200].map((y) => (
-              <circle key={`${x}-${y}`} cx={x} cy={y} r="2.2" fill="rgba(251,191,36,0.60)" />
-            ))
+          {effectiveGrid === 'golden_spiral' && (
+            <>
+              {/* Phi lines (38.2% & 61.8%) */}
+              <line x1="114.6" y1="0" x2="114.6" y2="300" stroke="rgba(251,191,36,0.22)" strokeWidth="0.6" />
+              <line x1="185.4" y1="0" x2="185.4" y2="300" stroke="rgba(251,191,36,0.22)" strokeWidth="0.6" />
+              <line x1="0" y1="114.6" x2="300" y2="114.6" stroke="rgba(251,191,36,0.22)" strokeWidth="0.6" />
+              <line x1="0" y1="185.4" x2="300" y2="185.4" stroke="rgba(251,191,36,0.22)" strokeWidth="0.6" />
+              {/* Fibonacci curve */}
+              <path
+                d="M0 300 A300 300 0 0 1 185.4 0 A114.6 114.6 0 0 1 300 114.6 A70.8 70.8 0 0 1 229.2 185.4 A43.8 43.8 0 0 1 185.4 141.6 A27 27 0 0 1 212.4 114.6"
+                fill="none"
+                stroke="rgba(251,191,36,0.55)"
+                strokeWidth="1.2"
+                strokeDasharray="4 3"
+              />
+              <circle cx="212" cy="128" r="3" fill="rgba(251,191,36,0.85)" />
+            </>
+          )}
+
+          {effectiveGrid === 'center' && (
+            <>
+              <line x1="150" y1="0" x2="150" y2="300" stroke="rgba(255,255,255,0.24)" strokeWidth="0.7" />
+              <line x1="0" y1="150" x2="300" y2="150" stroke="rgba(255,255,255,0.24)" strokeWidth="0.7" />
+              <circle cx="150" cy="150" r="24" fill="none" stroke="rgba(251,191,36,0.45)" strokeWidth="0.8" />
+            </>
           )}
 
           {/* Ideal headroom zone (8% - 15% from top) */}
@@ -106,37 +140,20 @@ export function ViewfinderOverlays({
           aria-hidden="true"
         >
           {activePose.ghostType === 'selfie_angle' && (
-            <g
-              fill="none"
-              stroke={readyToShoot ? '#34d399' : '#fbbf24'}
-              strokeWidth="1.6"
-              strokeDasharray="5 4"
-            >
+            <g fill="none" stroke={readyToShoot ? '#34d399' : '#fbbf24'} strokeWidth="1.6" strokeDasharray="5 4">
               <ellipse cx="152" cy="96" rx="28" ry="35" />
               <path d="M98 250 C102 182, 122 156, 152 152 C182 156, 206 184, 212 250" />
               <line x1="138" y1="90" x2="164" y2="92" strokeOpacity="0.6" />
             </g>
           )}
-
           {activePose.ghostType === 'portrait_window' && (
-            <g
-              fill="none"
-              stroke={readyToShoot ? '#34d399' : '#fbbf24'}
-              strokeWidth="1.6"
-              strokeDasharray="5 4"
-            >
+            <g fill="none" stroke={readyToShoot ? '#34d399' : '#fbbf24'} strokeWidth="1.6" strokeDasharray="5 4">
               <ellipse cx="130" cy="84" rx="22" ry="28" />
               <path d="M84 265 L92 162 C95 142, 114 134, 132 134 C152 134, 174 146, 180 174 L188 265" />
             </g>
           )}
-
           {activePose.ghostType === 'full_stride' && (
-            <g
-              fill="none"
-              stroke={readyToShoot ? '#34d399' : '#fbbf24'}
-              strokeWidth="1.6"
-              strokeDasharray="5 4"
-            >
+            <g fill="none" stroke={readyToShoot ? '#34d399' : '#fbbf24'} strokeWidth="1.6" strokeDasharray="5 4">
               <circle cx="150" cy="56" r="16" />
               <path d="M126 142 L134 86 Q150 78 168 86 L176 142" />
               <path d="M136 142 L124 214 L118 268" />
@@ -144,26 +161,14 @@ export function ViewfinderOverlays({
               <line x1="90" y1="276" x2="210" y2="276" strokeOpacity="0.45" />
             </g>
           )}
-
           {activePose.ghostType === 'pro_stance' && (
-            <g
-              fill="none"
-              stroke={readyToShoot ? '#34d399' : '#fbbf24'}
-              strokeWidth="1.6"
-              strokeDasharray="5 4"
-            >
+            <g fill="none" stroke={readyToShoot ? '#34d399' : '#fbbf24'} strokeWidth="1.6" strokeDasharray="5 4">
               <ellipse cx="150" cy="86" rx="23" ry="29" />
               <path d="M92 265 L100 165 C106 142, 128 134, 150 134 C172 134, 194 142, 200 165 L208 265" />
             </g>
           )}
-
           {activePose.ghostType === 'group_triangle' && (
-            <g
-              fill="none"
-              stroke={readyToShoot ? '#34d399' : '#fbbf24'}
-              strokeWidth="1.5"
-              strokeDasharray="5 4"
-            >
+            <g fill="none" stroke={readyToShoot ? '#34d399' : '#fbbf24'} strokeWidth="1.5" strokeDasharray="5 4">
               <circle cx="150" cy="76" r="18" />
               <path d="M122 215 L128 118 Q150 108 172 118 L178 215" />
               <circle cx="96" cy="98" r="16" />
@@ -175,7 +180,7 @@ export function ViewfinderOverlays({
         </motion.svg>
       )}
 
-      {/* Horizon & Headroom Mini HUD (cinema-contrast over live video) */}
+      {/* Horizon & Headroom Mini HUD */}
       <div className="absolute left-3 bottom-3 flex items-center gap-2">
         <div
           className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-mono backdrop-blur-md transition-colors ${

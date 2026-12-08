@@ -41,6 +41,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   onboardingCompleted: false,
 };
 
+export type CompositionGridMode = 'thirds' | 'golden_spiral' | 'center' | 'off';
+
 export interface LightingTelemetry {
   brightness: number; // 0..255
   centerBrightness: number;
@@ -51,6 +53,7 @@ export interface LightingTelemetry {
   crushedShadowsPct: number;
   contrastSpread: number;
   warmthBias: number; // positive = warm, negative = cool
+  histogramBins: number[]; // 16 normalized bins 0..100
   lightingType:
     | 'Balanced Natural'
     | 'Low Light'

@@ -1,8 +1,8 @@
 import type { LightingTelemetry } from '../types';
 
 /**
- * Pure client-side pixel analysis on a small canvas (e.g., 160x120) so it runs in <4ms
- * per sampled frame with zero cloud upload and zero API cost.
+ * Pure client-side pixel & 16-bin luminance histogram analysis on a small canvas (e.g., 160x120)
+ * so it runs in <4ms per sampled frame with zero cloud upload and zero API cost.
  */
 export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
   const { data, width, height } = imageData;
@@ -18,6 +18,7 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
       crushedShadowsPct: 0,
       contrastSpread: 50,
       warmthBias: 0,
+      histogramBins: Array.from({ length: 16 }, () => 20),
       lightingType: 'Balanced Natural',
       backgroundClutterScore: 80,
       lightingScore: 75,
@@ -36,6 +37,8 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
   let warmthSum = 0;
   let borderEdgeEnergy = 0;
 
+  const rawBins = new Array<number>(16).fill(0);
+
   const xMin = Math.floor(width * 0.28);
   const xMax = Math.floor(width * 0.72);
   const yMin = Math.floor(height * 0.2);
@@ -50,10 +53,12 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
       const g = data[idx + 1];
       const b = data[idx + 2];
 
-      // Rec. 709 perceived luminance
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       const pIdx = y * width + x;
       lums[pIdx] = lum;
+
+      const bin = Math.min(15, Math.max(0, Math.floor(lum / 16)));
+      rawBins[bin]++;
 
       lumSum += lum;
       lumSqSum += lum * lum;
@@ -73,7 +78,9 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
     }
   }
 
-  // Estimate background clutter via gradient energy in border regions (top/left/right)
+  const maxBin = Math.max(1, ...rawBins);
+  const histogramBins = rawBins.map((count) => Math.round((count / maxBin) * 100));
+
   let borderGradientSamples = 0;
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
@@ -99,7 +106,6 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
   const warmthBias = warmthSum / totalPixels;
   const avgBorderGradient = borderGradientSamples > 0 ? borderEdgeEnergy / borderGradientSamples : 12;
 
-  // Map border gradient energy (~8..65) to cleanliness score (100..25)
   const backgroundClutterScore = Math.max(
     20,
     Math.min(98, Math.round(108 - avgBorderGradient * 1.45))
@@ -146,7 +152,7 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
   else if (brightness < 80) lightingScore -= 12;
   if (clippedHighlightsPct > 18) lightingScore -= 18;
   if (crushedShadowsPct > 40) lightingScore -= 16;
-  if (contrastSpread < 10) lightingScore -= 10; // overly flat/foggy/covered lens
+  if (contrastSpread < 10) lightingScore -= 10;
 
   return {
     brightness: Math.round(brightness),
@@ -158,6 +164,7 @@ export function analyzeImagePixels(imageData: ImageData): LightingTelemetry {
     crushedShadowsPct: Number(crushedShadowsPct.toFixed(1)),
     contrastSpread: Math.round(contrastSpread),
     warmthBias: Math.round(warmthBias),
+    histogramBins,
     lightingType,
     backgroundClutterScore,
     lightingScore: Math.max(15, Math.min(98, Math.round(lightingScore))),

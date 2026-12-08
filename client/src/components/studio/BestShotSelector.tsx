@@ -6,16 +6,26 @@ import { apiClient, buildUserCoachContext } from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { BestShotResult } from '../../types';
+import { generateSampleSceneDataUrl } from '../../utils/samplePhotos';
 import { saveLocalSession } from '../../utils/localHistory';
 import { saveCloudSession } from '../../services/firestoreService';
 
-export function BestShotSelector() {
+export function BestShotSelector({ initialPhotos }: { initialPhotos?: string[] }) {
   const { user, preferences } = useAuth();
   const { showToast } = useToast();
 
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<string[]>(initialPhotos || []);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<BestShotResult | null>(null);
+
+  const handleLoadSamples = () => {
+    setPhotos([
+      generateSampleSceneDataUrl('backlit_before'),
+      generateSampleSceneDataUrl('window_after'),
+      generateSampleSceneDataUrl('cluttered_street_take'),
+    ]);
+    setResult(null);
+  };
 
   const handleAddFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).slice(0, 4 - photos.length);
@@ -88,15 +98,24 @@ export function BestShotSelector() {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={loading || photos.length < 2}
-          onClick={handleCompare}
-          className="theme-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm disabled:opacity-45"
-        >
-          <Sparkles className="h-4 w-4" />
-          {loading ? 'Comparing Shots...' : `Compare ${photos.length} Photos`}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleLoadSamples}
+            className="theme-btn-secondary rounded-xl px-3.5 py-2.5 text-xs font-medium"
+          >
+            Load 3 Sample Takes
+          </button>
+          <button
+            type="button"
+            disabled={loading || photos.length < 2}
+            onClick={handleCompare}
+            className="theme-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm disabled:opacity-45"
+          >
+            <Sparkles className="h-4 w-4" />
+            {loading ? 'Comparing Shots...' : `Compare ${photos.length} Photos`}
+          </button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

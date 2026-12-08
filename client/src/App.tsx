@@ -37,6 +37,8 @@ function AakshaWorkspace() {
 
   const [selectedPoseId, setSelectedPoseId] = useState<string | undefined>(undefined);
   const [analysisSeedImage, setAnalysisSeedImage] = useState<string | null>(null);
+  const [bestShotSeedPhotos, setBestShotSeedPhotos] = useState<string[] | undefined>(undefined);
+  const [beforeAfterSeed, setBeforeAfterSeed] = useState<string | null>(null);
 
   const [pendingPermission, setPendingPermission] = useState<{
     kind: PermissionKind;
@@ -113,6 +115,18 @@ function AakshaWorkspace() {
     setActiveTab('analyze');
   };
 
+  const handleSendTakesToBestShot = (takes: string[]) => {
+    setBestShotSeedPhotos(takes);
+    setActiveTab('best_shot');
+    showToast(`Loaded ${takes.length} captured takes into Best Shot Picker.`, 'info');
+  };
+
+  const handleSendToBeforeAfter = (beforeDataUrl: string) => {
+    setBeforeAfterSeed(beforeDataUrl);
+    setActiveTab('before_after');
+    showToast('Original photo loaded as BEFORE. Upload your improved retake as AFTER.', 'info');
+  };
+
   const mapsConfigured = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
 
   return (
@@ -150,8 +164,8 @@ function AakshaWorkspace() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 lg:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1 overflow-x-auto max-w-[58vw] lg:hidden">
               {(
                 [
                   { id: 'poses', label: 'Poses' },
@@ -224,6 +238,7 @@ function AakshaWorkspace() {
                 <LiveCameraCoach
                   selectedPoseId={selectedPoseId}
                   onSendToDeepAnalysis={handleSendCaptureToAnalysis}
+                  onSendTakesToBestShot={handleSendTakesToBestShot}
                   onRequestCameraPermission={requestCameraPermission}
                   onRequestMicPermission={requestMicPermission}
                 />
@@ -233,6 +248,7 @@ function AakshaWorkspace() {
                 <PhotoAnalysisStudio
                   key={analysisSeedImage || 'default-upload'}
                   initialImageDataUrl={analysisSeedImage}
+                  onSendToBeforeAfter={handleSendToBeforeAfter}
                 />
               )}
 
@@ -240,9 +256,19 @@ function AakshaWorkspace() {
                 <SmartPoseExplorer onUsePoseInCamera={handleUsePoseInCamera} />
               )}
 
-              {activeTab === 'best_shot' && <BestShotSelector />}
+              {activeTab === 'best_shot' && (
+                <BestShotSelector
+                  key={bestShotSeedPhotos ? bestShotSeedPhotos.join('|').slice(0, 32) : 'best-default'}
+                  initialPhotos={bestShotSeedPhotos}
+                />
+              )}
 
-              {activeTab === 'before_after' && <BeforeAfterStudio />}
+              {activeTab === 'before_after' && (
+                <BeforeAfterStudio
+                  key={beforeAfterSeed || 'ba-default'}
+                  initialBeforeImage={beforeAfterSeed}
+                />
+              )}
 
               {activeTab === 'golden_hour' && (
                 <GoldenHourGuide onRequestLocation={requestLocationPermission} />

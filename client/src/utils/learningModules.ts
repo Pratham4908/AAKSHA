@@ -103,4 +103,48 @@ export const LEARNING_LESSONS: LearningLesson[] = [
     practicePrompt:
       'Take a full-body or half-body portrait holding the phone at chest/waist level with full feet margin.',
   },
+  {
+    id: 'portrait-2x-zoom-compression',
+    title: 'Use 2× Zoom & Step Back for Portraits',
+    level: 'Intermediate',
+    durationMin: 3,
+    tagline: 'Avoid wide-angle lens distortion on faces and blur clutter naturally.',
+    concept:
+      'Most phones open on a wide 1× (24mm) lens that stretches nearby edges and keeps messy backgrounds sharp. Switching to 2× (or stepping back and cropping slightly) gives natural facial proportions and softer background blur.',
+    whyMistakesHappen:
+      'People stand close with the default 1× lens to fill the frame, unintentionally warping foreground noses/hands and expanding background clutter.',
+    actionChecklist: [
+      'Subject sits at a comfortable 1.5–2.5m distance without wide-angle edge stretching',
+      'Clean background separation between subject and scenery',
+      'Natural relaxed facial and shoulder proportions',
+    ],
+    practicalExample: {
+      beforeNote: 'Shot from 40 cm away on wide 1× lens — foreground stretched and entire busy room sharp.',
+      afterNote: 'Photographer steps back 2 paces and taps 2× lens — balanced face proportions and creamy background.',
+    },
+    practicePrompt:
+      'Take a waist-up portrait using your 2× zoom (or stepping back 2 paces) so background details soften naturally.',
+  },
+  {
+    id: 'tap-exposure-control',
+    title: 'Tap-to-Focus & Lower Exposure Slider',
+    level: 'Beginner',
+    durationMin: 3,
+    tagline: 'Save golden skies and glowing highlights from turning pure white.',
+    concept:
+      'Before shooting in bright sunlight or sunset, tap your subject on screen and slide the little sun/brightness slider slightly downward (-0.3 to -0.7 EV). Keeping highlights rich makes colors glow and is easy to brighten later.',
+    whyMistakesHappen:
+      'Phone auto-exposure brightens dark clothes/ground and completely blows out golden sunset clouds or bright skin highlights into flat white.',
+    actionChecklist: [
+      'Bright sky or highlights retain visible color and texture (not pure white patches)',
+      'Subject stays clearly visible with rich natural contrast',
+      'Sharp focus locked directly on subject’s eyes or main focal point',
+    ],
+    practicalExample: {
+      beforeNote: 'Auto-exposure blows out sunset sky to harsh white while subject still looks muddy.',
+      afterNote: 'Tap subject and slide exposure slightly down — golden clouds glow warmly with crisp silhouette/detail.',
+    },
+    practicePrompt:
+      'Capture a bright window or sunset scene where you intentionally keep highlights detailed without blown white patches.',
+  },
 ];

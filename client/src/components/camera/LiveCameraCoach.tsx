@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Award,
   Camera,
   CameraOff,
   Download,
@@ -13,6 +14,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -20,6 +22,7 @@ import { apiClient, buildUserCoachContext } from '../../services/apiClient';
 import { drawPoseSkeletons, getVideoPoseLandmarker } from '../../services/mediapipeService';
 import { saveCloudSession } from '../../services/firestoreService';
 import type {
+  CompositionGridMode,
   LightingTelemetry,
   LiveHintResult,
   PoseGeometryTelemetry,
@@ -41,13 +44,23 @@ import { ViewfinderOverlays } from './ViewfinderOverlays';
 interface LiveCameraCoachProps {
   selectedPoseId?: string;
   onSendToDeepAnalysis: (dataUrl: string) => void;
+  onSendTakesToBestShot?: (takes: string[]) => void;
   onRequestCameraPermission: (cb: () => void) => void;
   onRequestMicPermission: (cb: () => void) => void;
 }
 
+const GRID_CYCLE: CompositionGridMode[] = ['thirds', 'golden_spiral', 'center', 'off'];
+const GRID_LABELS: Record<CompositionGridMode, string> = {
+  thirds: 'Thirds',
+  golden_spiral: 'Golden Ratio',
+  center: 'Center',
+  off: 'Grid Off',
+};
+
 export function LiveCameraCoach({
   selectedPoseId,
   onSendToDeepAnalysis,
+  onSendTakesToBestShot,
   onRequestCameraPermission,
   onRequestMicPermission,
 }: LiveCameraCoachProps) {
@@ -61,6 +74,8 @@ export function LiveCameraCoach({
   const lastLightScanRef = useRef<number>(0);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastGeminiHintAtRef = useRef<number>(0);
+  const steadyReadySinceRef = useRef<number | null>(null);
+  const lastAutoSnapAtRef = useRef<number>(0);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
@@ -68,6 +83,11 @@ export function LiveCameraCoach({
   const [activePose, setActivePose] = useState<PoseTemplate>(
     () => POSE_TEMPLATES.find((p) => p.id === selectedPoseId) || POSE_TEMPLATES[2]
   );
+
+  const [gridMode, setGridMode] = useState<CompositionGridMode>(
+    preferences.showGridOverlay ? 'thirds' : 'off'
+  );
+  const [autoSnapEnabled, setAutoSnapEnabled] = useState(false);
 
   const [lighting, setLighting] = useState<LightingTelemetry | null>(null);
   const [poseTelemetry, setPoseTelemetry] = useState<PoseGeometryTelemetry | null>(null);
@@ -101,6 +121,7 @@ export function LiveCameraCoach({
     }
     setCameraActive(false);
     setVoiceCmdActive(false);
+    setAutoSnapEnabled(false);
     speechCoach.stop();
   }, []);
 
@@ -170,7 +191,13 @@ export function LiveCameraCoach({
     }
   };
 
-  // Real-time local CV loop (kept lightweight & zero React animation overhead inside RAF)
+  const cycleGridMode = () => {
+    const idx = GRID_CYCLE.indexOf(gridMode);
+    const next = GRID_CYCLE[(idx + 1) % GRID_CYCLE.length];
+    setGridMode(next);
+    updatePreferences({ showGridOverlay: next !== 'off' });
+  };
+
   useEffect(() => {
     if (!cameraActive) return;
     let cancelled = false;
@@ -249,7 +276,6 @@ export function LiveCameraCoach({
   const performCapture = useCallback(async () => {
     if (!videoRef.current) return;
 
-    // Trigger subtle crisp optical shutter flash
     setShutterFlash(true);
     window.setTimeout(() => setShutterFlash(false), 180);
 
@@ -280,10 +306,7 @@ export function LiveCameraCoach({
         category: activePose.category,
         technicalScore: techScore,
         summary: poseTelemetry?.liveCues[0] || lighting?.advice[0] || 'Captured with Live Camera Coach.',
-        topTips: [
-          ...(lighting?.advice || []),
-          ...(poseTelemetry?.liveCues || []),
-        ].slice(0, 3),
+        topTips: [...(lighting?.advice || []), ...(poseTelemetry?.liveCues || [])].slice(0, 3),
         thumbnailDataUrl: thumb,
       };
       await saveLocalSession(session);
@@ -295,26 +318,59 @@ export function LiveCameraCoach({
     }
   }, [facingMode, lighting, poseTelemetry, activePose, preferences, user, showToast]);
 
-  const handleCaptureClick = useCallback(() => {
-    if (!cameraActive) return;
-    if (timerSec === 0) {
-      performCapture();
+  const triggerTimedCapture = useCallback(
+    (seconds: number) => {
+      if (!cameraActive || countdown !== null) return;
+      if (seconds === 0) {
+        performCapture();
+        return;
+      }
+
+      setCountdown(seconds);
+      let rem = seconds;
+      const id = window.setInterval(() => {
+        rem -= 1;
+        if (rem <= 0) {
+          window.clearInterval(id);
+          setCountdown(null);
+          performCapture();
+        } else {
+          setCountdown(rem);
+        }
+      }, 1000);
+    },
+    [cameraActive, countdown, performCapture]
+  );
+
+  // Hands-Free Auto-Snap when pose & lighting hold ready for ~1.4 seconds
+  useEffect(() => {
+    if (!cameraActive || !autoSnapEnabled || countdown !== null) {
+      steadyReadySinceRef.current = null;
+      return;
+    }
+    const isSteadyReady =
+      Boolean(poseTelemetry?.readyToShoot) && (lighting?.lightingScore ?? 0) >= 74;
+
+    if (!isSteadyReady) {
+      steadyReadySinceRef.current = null;
       return;
     }
 
-    setCountdown(timerSec);
-    let rem = timerSec;
-    const id = window.setInterval(() => {
-      rem -= 1;
-      if (rem <= 0) {
-        window.clearInterval(id);
-        setCountdown(null);
-        performCapture();
-      } else {
-        setCountdown(rem);
-      }
-    }, 1000);
-  }, [cameraActive, timerSec, performCapture]);
+    const now = Date.now();
+    if (now - lastAutoSnapAtRef.current < 12000) return;
+
+    if (!steadyReadySinceRef.current) {
+      steadyReadySinceRef.current = now;
+      return;
+    }
+
+    if (now - steadyReadySinceRef.current >= 1400) {
+      steadyReadySinceRef.current = null;
+      lastAutoSnapAtRef.current = now;
+      speechCoach.speak('Great framing, holding for auto capture.', { force: true });
+      triggerTimedCapture(3);
+    }
+  }, [cameraActive, autoSnapEnabled, countdown, poseTelemetry?.readyToShoot, lighting?.lightingScore, triggerTimedCapture]);
 
   const handleAskGeminiLiveHint = useCallback(async () => {
     if (!videoRef.current || !cameraActive) return;
@@ -357,7 +413,7 @@ export function LiveCameraCoach({
   useEffect(() => {
     if (!voiceCmdActive || !cameraActive) return;
     const stop = startVoiceCommandListener({
-      onCapture: () => handleCaptureClick(),
+      onCapture: () => triggerTimedCapture(timerSec),
       onNextPose: () => {
         setActivePose((curr) => {
           const idx = POSE_TEMPLATES.findIndex((p) => p.id === curr.id);
@@ -371,7 +427,7 @@ export function LiveCameraCoach({
       },
     });
     return stop;
-  }, [voiceCmdActive, cameraActive, handleCaptureClick, handleAskGeminiLiveHint, showToast]);
+  }, [voiceCmdActive, cameraActive, triggerTimedCapture, timerSec, handleAskGeminiLiveHint, showToast]);
 
   const handleToggleVoiceCommands = () => {
     if (!isVoiceRecognitionSupported()) {
@@ -400,7 +456,7 @@ export function LiveCameraCoach({
             <PrivacyBadge mode="on_device" busy={geminiBusy} />
           </div>
           <p className="mt-1 text-xs theme-text-muted">
-            Real-time MediaPipe pose & lighting telemetry runs locally. Tap{' '}
+            Real-time MediaPipe pose & histogram telemetry runs locally. Tap{' '}
             <strong className="theme-text-accent">Ask AI Coach</strong> anytime for a single-frame Gemini scene check.
           </p>
         </div>
@@ -450,7 +506,6 @@ export function LiveCameraCoach({
 
       {/* Main Studio Grid */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
-        {/* Viewfinder Column */}
         <div className="space-y-3 lg:col-span-8">
           <div className="studio-card relative overflow-hidden rounded-3xl bg-[#06080d] aspect-[4/3] sm:aspect-video flex items-center justify-center">
             <motion.video
@@ -473,7 +528,7 @@ export function LiveCameraCoach({
 
             {cameraActive && (
               <ViewfinderOverlays
-                showGrid={preferences.showGridOverlay}
+                gridMode={gridMode}
                 showPoseGhost={preferences.showPoseGhost}
                 activePose={activePose}
                 horizonTiltDeg={poseTelemetry?.horizonTiltDeg}
@@ -482,7 +537,6 @@ export function LiveCameraCoach({
               />
             )}
 
-            {/* Optical Shutter Flash Feedback */}
             <AnimatePresence>
               {shutterFlash && (
                 <motion.div
@@ -495,7 +549,6 @@ export function LiveCameraCoach({
               )}
             </AnimatePresence>
 
-            {/* Top Viewfinder Status Pill */}
             {cameraActive && (
               <div className="absolute left-3 right-3 top-3 flex items-center justify-between gap-2">
                 <div
@@ -526,7 +579,6 @@ export function LiveCameraCoach({
               </div>
             )}
 
-            {/* Animated Countdown Banner */}
             <AnimatePresence>
               {countdown !== null && (
                 <motion.div
@@ -548,7 +600,6 @@ export function LiveCameraCoach({
               )}
             </AnimatePresence>
 
-            {/* Idle Camera Placeholder */}
             {!cameraActive && (
               <div
                 className="absolute inset-0 flex items-center justify-center p-8 text-center"
@@ -570,7 +621,7 @@ export function LiveCameraCoach({
                   <div>
                     <h3 className="text-lg font-bold theme-text-primary">Your Real-Time Viewfinder Coach</h3>
                     <p className="mt-1.5 text-xs leading-relaxed theme-text-secondary">
-                      AAKSHA overlays a live ghost pose silhouette, rule-of-thirds grid, headroom bar, backlight detector, and group alignment cues before you tap capture.
+                      AAKSHA overlays a live ghost pose silhouette, Rule-of-Thirds & Golden Spiral grids, live histogram, backlight detector, and group alignment cues before you tap capture.
                     </p>
                   </div>
                   <button
@@ -600,15 +651,13 @@ export function LiveCameraCoach({
 
               <button
                 type="button"
-                onClick={() => updatePreferences({ showGridOverlay: !preferences.showGridOverlay })}
+                onClick={cycleGridMode}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                  preferences.showGridOverlay
-                    ? 'theme-pill-accent'
-                    : 'theme-btn-secondary theme-text-muted'
+                  gridMode !== 'off' ? 'theme-pill-accent' : 'theme-btn-secondary theme-text-muted'
                 }`}
               >
                 <Grid3X3 className="h-3.5 w-3.5" />
-                Grid
+                {GRID_LABELS[gridMode]}
               </button>
 
               <button
@@ -621,7 +670,7 @@ export function LiveCameraCoach({
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                Ghost Guide
+                Ghost
               </button>
 
               <button
@@ -633,6 +682,28 @@ export function LiveCameraCoach({
               >
                 <Timer className="h-3.5 w-3.5" />
                 {timerSec === 3 ? '3s Timer' : 'Instant'}
+              </button>
+
+              <button
+                type="button"
+                disabled={!cameraActive}
+                onClick={() => {
+                  const next = !autoSnapEnabled;
+                  setAutoSnapEnabled(next);
+                  showToast(
+                    next
+                      ? 'Auto-Snap enabled: AAKSHA will trigger a 3s countdown when framing & light hold steady.'
+                      : 'Auto-Snap disabled.',
+                    'info'
+                  );
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 transition ${
+                  autoSnapEnabled ? 'theme-pill-success' : 'theme-btn-secondary theme-text-muted'
+                }`}
+                title="Automatically captures after holding steady in Ready state"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                Auto-Snap
               </button>
             </div>
 
@@ -651,16 +722,15 @@ export function LiveCameraCoach({
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 disabled={!cameraActive}
-                onClick={handleCaptureClick}
+                onClick={() => triggerTimedCapture(timerSec)}
                 className="theme-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs shadow-md disabled:opacity-40"
               >
                 <span className="h-3 w-3 rounded-full bg-rose-500 ring-2 ring-white/80" />
-                Capture Shot
+                Capture
               </motion.button>
             </div>
           </div>
 
-          {/* Pose Preset Strip */}
           <div className="studio-card rounded-2xl p-3">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider theme-text-muted">
               Active Pose & Framing Target
@@ -704,7 +774,40 @@ export function LiveCameraCoach({
               <ScoreRing score={poseTelemetry?.framingScore ?? 75} label="Framing" size="sm" />
             </div>
 
-            {/* Smoothly transitioning live guidance cue */}
+            {/* Live Luminance Exposure Histogram */}
+            {cameraActive && lighting?.histogramBins && (
+              <div className="rounded-xl theme-bg-subtle border theme-border p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] theme-text-muted">
+                  <span className="font-semibold theme-text-primary">Live Exposure Histogram</span>
+                  <span>
+                    {lighting.lightingType} · Clutter {lighting.backgroundClutterScore}%
+                  </span>
+                </div>
+                <div className="flex h-10 items-end gap-0.5 pt-1">
+                  {lighting.histogramBins.map((val, idx) => (
+                    <div
+                      key={idx}
+                      className="flex-1 rounded-t-sm transition-all duration-150"
+                      style={{
+                        height: `${Math.max(8, val)}%`,
+                        backgroundColor:
+                          idx <= 2
+                            ? 'var(--text-muted)'
+                            : idx >= 13 && lighting.clippedHighlightsPct > 12
+                              ? 'var(--danger)'
+                              : 'var(--accent)',
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex justify-between text-[9px] font-mono theme-text-muted">
+                  <span>Shadows</span>
+                  <span>Midtones</span>
+                  <span>Highlights</span>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2 rounded-2xl theme-bg-subtle border theme-border p-3.5 text-xs">
               <div className="text-[11px] font-semibold uppercase tracking-wider theme-text-accent">
                 Real-Time Adjustments
@@ -733,7 +836,7 @@ export function LiveCameraCoach({
                 </AnimatePresence>
               ) : (
                 <div className="theme-text-muted">
-                  Start the camera to see instant lighting, backlight, headroom, and distance guidance.
+                  Start the camera to see instant lighting histogram, backlight, headroom, and distance guidance.
                 </div>
               )}
             </div>
@@ -780,8 +883,20 @@ export function LiveCameraCoach({
 
           {capturedShots.length > 0 && (
             <div className="studio-card rounded-2xl p-4 space-y-3">
-              <div className="text-xs font-semibold theme-text-primary">
-                Captured Takes ({capturedShots.length})
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold theme-text-primary">
+                  Captured Takes ({capturedShots.length})
+                </span>
+                {capturedShots.length >= 2 && onSendTakesToBestShot && (
+                  <button
+                    type="button"
+                    onClick={() => onSendTakesToBestShot(capturedShots.slice(0, 4))}
+                    className="theme-pill-accent inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold"
+                  >
+                    <Award className="h-3 w-3" />
+                    Compare Takes
+                  </button>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 {capturedShots.map((shot, idx) => (
