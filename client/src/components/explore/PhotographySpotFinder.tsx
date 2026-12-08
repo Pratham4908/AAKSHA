@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { APIProvider, AdvancedMarker, Map as GoogleMap, Pin, useMap } from '@vis.gl/react-google-maps';
+import {
+  APIProvider,
+  AdvancedMarker,
+  InfoWindow,
+  Map as GoogleMap,
+  Pin,
+  useMap,
+} from '@vis.gl/react-google-maps';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -35,6 +42,31 @@ const THEMES = [
   { id: 'architecture', label: 'Architecture' },
 ] as const;
 
+function getSpotPhotoSrc(spot: PhotoSpotItem): string | null {
+  if (spot.photoUrl) return spot.photoUrl;
+  if (spot.photoNames?.[0]) {
+    return `/api/places/photo?name=${encodeURIComponent(spot.photoNames[0])}&maxWidthPx=640`;
+  }
+  return null;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeAttr(url: string): string {
+  return url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
+}
+
+function formatDistance(meters: number) {
+  return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
 function MapCenterSync({ center }: { center: { lat: number; lng: number } }) {
   const map = useMap();
   useEffect(() => {
@@ -61,6 +93,7 @@ function LeafletSpotMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const markersByIdRef = useRef<Map<string, L.Marker>>(new Map());
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -97,38 +130,70 @@ function LeafletSpotMap({
     if (!group || !map) return;
 
     group.clearLayers();
+    markersByIdRef.current.clear();
+
     for (const spot of spots) {
       const isSelected = selectedSpot?.id === spot.id;
-      const marker = L.circleMarker([spot.lat, spot.lng], {
-        radius: isSelected ? 10 : 7,
-        color: isSelected ? '#ffffff' : '#f59e0b',
-        weight: isSelected ? 3 : 2,
-        fillColor: isSelected ? '#f59e0b' : '#18181b',
-        fillOpacity: 0.92,
+      const imgSrc = getSpotPhotoSrc(spot);
+      const borderColor = isSelected ? '#ffffff' : '#f59e0b';
+      const size = isSelected ? 48 : 38;
+
+      const markerHtml = imgSrc
+        ? `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;border:3px solid ${borderColor};overflow:hidden;background:#18181b;box-shadow:0 6px 18px rgba(0,0,0,0.45);transition:transform 0.2s;">
+             <img src="${escapeAttr(imgSrc)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />
+           </div>`
+        : `<div style="width:${size}px;height:${size}px;border-radius:9999px;border:3px solid ${borderColor};background:${isSelected ? '#f59e0b' : '#18181b'};color:${isSelected ? '#09090b' : '#fbbf24'};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,0.45);">📷</div>`;
+
+      const icon = L.divIcon({
+        className: 'aaksha-photo-pin',
+        html: markerHtml,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        popupAnchor: [0, -size / 2],
       });
 
-      marker.bindTooltip(`${spot.name} (${formatDistance(spot.distanceMeters)})`, {
-        direction: 'top',
-      });
+      const marker = L.marker([spot.lat, spot.lng], { icon, zIndexOffset: isSelected ? 500 : 0 });
+
+      const popupHtml = `
+        <div style="width:215px;font-family:Inter,system-ui,sans-serif;color:#18181b;">
+          ${
+            imgSrc
+              ? `<img src="${escapeAttr(imgSrc)}" alt="${escapeHtml(spot.name)}" style="width:100%;height:112px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:block;background:#09090b;" />`
+              : ''
+          }
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#b45309;">
+            ${escapeHtml(spot.category)} · ${formatDistance(spot.distanceMeters)}
+          </div>
+          <div style="font-size:13px;font-weight:700;margin-top:2px;line-height:1.25;">
+            ${escapeHtml(spot.name)}
+          </div>
+          <div style="font-size:11px;color:#52525b;margin-top:3px;line-height:1.35;">
+            ${escapeHtml(spot.address)}
+          </div>
+        </div>
+      `;
+
+      marker.bindPopup(popupHtml, { maxWidth: 240, closeButton: true });
       marker.on('click', () => onSelectSpot(spot));
       marker.addTo(group);
+      markersByIdRef.current.set(spot.id, marker);
     }
 
     if (selectedSpot) {
       map.panTo([selectedSpot.lat, selectedSpot.lng], { animate: true });
+      const activeMarker = markersByIdRef.current.get(selectedSpot.id);
+      if (activeMarker) {
+        activeMarker.openPopup();
+      }
     }
   }, [spots, selectedSpot, onSelectSpot]);
 
   return (
     <div
       ref={containerRef}
-      className={`h-[440px] w-full z-0 ${isDarkTheme ? 'leaflet-dark-tiles' : ''}`}
+      className={`h-[460px] w-full z-0 ${isDarkTheme ? 'leaflet-dark-tiles' : ''}`}
     />
   );
-}
-
-function formatDistance(meters: number) {
-  return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
 export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFinderProps) {
@@ -267,6 +332,7 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
   const isSelectedSaved = selectedSpot ? savedSpots.some((s) => s.id === selectedSpot.id) : false;
   const useGoogleMapWidget =
     Boolean(MAPS_BROWSER_KEY) && provider === 'google_places' && !googleMapFailed;
+  const selectedPhoto = selectedSpot ? getSpotPhotoSrc(selectedSpot) : null;
 
   return (
     <div className="space-y-6">
@@ -276,13 +342,13 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
             <Compass className="h-3.5 w-3.5" />
             {useGoogleMapWidget
               ? 'Google Maps & Places API (New)'
-              : 'OpenStreetMap + Wikimedia (Free Spot Discovery)'}
+              : 'OpenStreetMap + Wikimedia Photo Discovery'}
           </span>
           <h2 className="mt-2 font-display text-2xl font-bold theme-text-primary">
             Photography Spot Finder
           </h2>
           <p className="mt-1 text-sm theme-text-secondary">
-            Discover nearby parks, gardens, viewpoints, streets, and landmarks tailored to your shoot style, save favorites, and generate AI pose ideas for each location.
+            Explore real location photos directly on the map, tap any pin to preview the backdrop, get directions, or generate an AI shoot plan.
           </p>
         </div>
 
@@ -374,7 +440,7 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
       <div className="grid gap-5 lg:grid-cols-12 items-start">
         <div className="studio-card overflow-hidden rounded-2xl lg:col-span-7">
           {useGoogleMapWidget ? (
-            <div className="h-[440px] w-full">
+            <div className="h-[460px] w-full">
               <APIProvider apiKey={MAPS_BROWSER_KEY}>
                 <GoogleMap
                   defaultCenter={{ lat: center.lat, lng: center.lng }}
@@ -385,6 +451,7 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
                   <MapCenterSync center={{ lat: center.lat, lng: center.lng }} />
                   {visibleSpots.map((spot) => {
                     const isSel = selectedSpot?.id === spot.id;
+                    const thumb = getSpotPhotoSrc(spot);
                     return (
                       <AdvancedMarker
                         key={spot.id}
@@ -395,14 +462,45 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
                           setSpotPlan(null);
                         }}
                       >
-                        <Pin
-                          background={isSel ? '#f59e0b' : '#27272a'}
-                          glyphColor={isSel ? '#09090b' : '#fbbf24'}
-                          borderColor="#fbbf24"
-                        />
+                        {thumb ? (
+                          <div
+                            className={`h-10 w-10 overflow-hidden rounded-full border-2 shadow-lg transition-transform ${
+                              isSel ? 'scale-110 border-white' : 'border-amber-400'
+                            }`}
+                          >
+                            <img src={thumb} alt={spot.name} className="h-full w-full object-cover" />
+                          </div>
+                        ) : (
+                          <Pin
+                            background={isSel ? '#f59e0b' : '#27272a'}
+                            glyphColor={isSel ? '#09090b' : '#fbbf24'}
+                            borderColor="#fbbf24"
+                          />
+                        )}
                       </AdvancedMarker>
                     );
                   })}
+
+                  {selectedSpot && (
+                    <InfoWindow
+                      position={{ lat: selectedSpot.lat, lng: selectedSpot.lng }}
+                      onCloseClick={() => setSelectedSpot(null)}
+                    >
+                      <div className="w-52 text-zinc-900">
+                        {selectedPhoto && (
+                          <img
+                            src={selectedPhoto}
+                            alt={selectedSpot.name}
+                            className="mb-2 h-28 w-full rounded-lg object-cover"
+                          />
+                        )}
+                        <div className="text-[10px] font-bold uppercase text-amber-700">
+                          {selectedSpot.category} · {formatDistance(selectedSpot.distanceMeters)}
+                        </div>
+                        <div className="text-xs font-bold">{selectedSpot.name}</div>
+                      </div>
+                    </InfoWindow>
+                  )}
                 </GoogleMap>
               </APIProvider>
             </div>
@@ -423,12 +521,9 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
         <div className="space-y-4 lg:col-span-5">
           {selectedSpot && (
             <div className="studio-card-highlight overflow-hidden rounded-2xl">
-              {(selectedSpot.photoUrl || selectedSpot.photoNames[0]) && (
+              {selectedPhoto && (
                 <img
-                  src={
-                    selectedSpot.photoUrl ||
-                    `/api/places/photo?name=${encodeURIComponent(selectedSpot.photoNames[0])}&maxWidthPx=720`
-                  }
+                  src={selectedPhoto}
                   alt={selectedSpot.name}
                   className="h-44 w-full object-cover bg-black/40"
                 />
@@ -507,6 +602,7 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
             </div>
           )}
 
+          {/* Spot List with Photo Previews */}
           <div className="studio-card rounded-2xl p-3 max-h-[300px] overflow-y-auto space-y-2">
             <div className="px-1 text-xs font-semibold theme-text-secondary">
               {showSavedOnly
@@ -515,31 +611,47 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
                   ? `Searching ${center.label}...`
                   : `${visibleSpots.length} Spots around ${center.label}`}
             </div>
-            {visibleSpots.map((spot) => (
-              <button
-                key={spot.id}
-                type="button"
-                onClick={() => {
-                  setSelectedSpot(spot);
-                  setSpotPlan(null);
-                }}
-                className={`w-full rounded-xl border p-3 text-left transition ${
-                  selectedSpot?.id === spot.id
-                    ? 'theme-pill-accent'
-                    : 'theme-border theme-bg-subtle hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold theme-text-primary truncate">{spot.name}</span>
-                  <span className="font-mono text-[11px] theme-text-accent shrink-0">
-                    {formatDistance(spot.distanceMeters)}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] theme-text-muted truncate">
-                  {spot.category} · {spot.address}
-                </div>
-              </button>
-            ))}
+            {visibleSpots.map((spot) => {
+              const rowThumb = getSpotPhotoSrc(spot);
+              return (
+                <button
+                  key={spot.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSpot(spot);
+                    setSpotPlan(null);
+                  }}
+                  className={`w-full rounded-xl border p-2.5 text-left transition flex items-center gap-3 ${
+                    selectedSpot?.id === spot.id
+                      ? 'theme-pill-accent'
+                      : 'theme-border theme-bg-subtle hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  {rowThumb ? (
+                    <img
+                      src={rowThumb}
+                      alt={spot.name}
+                      className="h-12 w-12 shrink-0 rounded-lg object-cover border theme-border bg-black/40"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg theme-bg-elevated border theme-border text-sm">
+                      📷
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold theme-text-primary truncate">{spot.name}</span>
+                      <span className="font-mono text-[11px] theme-text-accent shrink-0">
+                        {formatDistance(spot.distanceMeters)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] theme-text-muted truncate">
+                      {spot.category} · {spot.address}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

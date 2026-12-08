@@ -43,6 +43,15 @@ const NOMINATIM_QUERIES: Record<SpotTheme, string[]> = {
   architecture: ['monument', 'museum', 'temple'],
 };
 
+const WIKI_THEME_QUERY: Record<SpotTheme, string> = {
+  all: 'park OR garden OR monument OR fort OR lake OR viewpoint',
+  portraits: 'garden OR park OR monument OR heritage OR plaza',
+  nature: 'park OR garden OR botanical OR lake OR sanctuary OR lake',
+  sunset: 'lake OR viewpoint OR fort OR waterfront OR ridge OR park',
+  street: 'market OR bazaar OR square OR chowk OR heritage',
+  architecture: 'tomb OR fort OR temple OR palace OR museum OR monument',
+};
+
 const THEME_TIPS: Record<SpotTheme, string> = {
   all: 'Scout open shade edges and clean leading lines away from parked traffic.',
   portraits: 'Use leafy archways or soft shaded facades for clean bokeh and even skin lighting.',
@@ -51,6 +60,14 @@ const THEME_TIPS: Record<SpotTheme, string> = {
   street: 'Look for pools of directional light, textured walls, and framed doorways.',
   architecture: 'Step back and align verticals straight; try a low upward angle for dramatic symmetry.',
 };
+
+const NON_PHOTOGENIC_RE =
+  /\b(attack|bombing|murder|riot|massacre|election|constituency|ministry|department of|legislative|parliament|rajya sabha|lok sabha|supreme court|high court|metro station|railway station|bus stand|hospital|clinic|capital city|airport|secretariat)\b/i;
+
+function isPhotogenicCandidate(title: string, desc = ''): boolean {
+  const combined = `${title} ${desc}`;
+  return !NON_PHOTOGENIC_RE.test(combined);
+}
 
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
@@ -62,6 +79,162 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
       Math.cos((lat2 * Math.PI) / 180) *
       Math.sin(dLon / 2) ** 2;
   return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+async function reverseGeocodeCity(lat: number, lng: number): Promise<string> {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&zoom=10&format=jsonv2`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return '';
+    const json = (await res.json()) as {
+      address?: { city?: string; town?: string; state_district?: string; state?: string };
+      name?: string;
+    };
+    return (
+      json.address?.city ||
+      json.address?.town ||
+      json.address?.state_district ||
+      json.address?.state ||
+      json.name ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+async function searchWikipediaThemeSpots(params: {
+  lat: number;
+  lng: number;
+  city: string;
+  radiusMeters: number;
+  theme: SpotTheme;
+}): Promise<PhotoSpot[]> {
+  if (!params.city) return [];
+  try {
+    const q = `${params.city} (${WIKI_THEME_QUERY[params.theme]})`;
+    const url =
+      `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
+      `&gsrsearch=${encodeURIComponent(q)}&gsrlimit=20&redirects=1` +
+      `&prop=coordinates|pageimages|description&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return [];
+
+    const json = (await res.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            pageid: number;
+            title: string;
+            description?: string;
+            coordinates?: Array<{ lat: number; lon: number }>;
+            thumbnail?: { source: string };
+          }
+        >;
+      };
+    };
+
+    const maxRange = Math.max(params.radiusMeters * 2.5, 16000);
+    const spots: PhotoSpot[] = [];
+
+    for (const p of Object.values(json.query?.pages || {})) {
+      const coord = p.coordinates?.[0];
+      if (!coord || !p.thumbnail?.source) continue;
+      if (!isPhotogenicCandidate(p.title, p.description)) continue;
+
+      const dist = haversineMeters(params.lat, params.lng, coord.lat, coord.lon);
+      if (dist > maxRange) continue;
+
+      spots.push({
+        id: `wiki-t-${p.pageid}`,
+        name: p.title,
+        address: p.description || `${params.city} scenic spot`,
+        category: `${params.theme === 'all' ? 'Scenic' : params.theme.replace(/^\w/, (c) => c.toUpperCase())} Spot`,
+        lat: coord.lat,
+        lng: coord.lon,
+        distanceMeters: dist,
+        photoNames: [],
+        photoUrl: p.thumbnail.source,
+        directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}`,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.title)}`,
+        photographyTip: THEME_TIPS[params.theme],
+        source: 'openstreetmap',
+      });
+    }
+    return spots;
+  } catch {
+    return [];
+  }
+}
+
+async function searchWikipediaNearbyLandmarks(params: {
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  theme: SpotTheme;
+}): Promise<PhotoSpot[]> {
+  try {
+    const r = Math.min(Math.max(params.radiusMeters * 1.5, 3500), 10000);
+    const url =
+      `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
+      `&ggscoord=${params.lat}|${params.lng}&ggsradius=${Math.round(r)}&ggslimit=25&redirects=1` +
+      `&prop=coordinates|pageimages|description&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return [];
+
+    const json = (await res.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            pageid: number;
+            title: string;
+            description?: string;
+            coordinates?: Array<{ lat: number; lon: number }>;
+            thumbnail?: { source: string };
+          }
+        >;
+      };
+    };
+
+    const spots: PhotoSpot[] = [];
+    for (const p of Object.values(json.query?.pages || {})) {
+      const coord = p.coordinates?.[0];
+      if (!coord || !p.thumbnail?.source) continue;
+      if (!isPhotogenicCandidate(p.title, p.description)) continue;
+
+      spots.push({
+        id: `wiki-g-${p.pageid}`,
+        name: p.title,
+        address: p.description || 'Scenic nearby landmark',
+        category: 'Landmark & Photo Spot',
+        lat: coord.lat,
+        lng: coord.lon,
+        distanceMeters: haversineMeters(params.lat, params.lng, coord.lat, coord.lon),
+        photoNames: [],
+        photoUrl: p.thumbnail.source,
+        directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}`,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.title)}`,
+        photographyTip: THEME_TIPS[params.theme],
+        source: 'openstreetmap',
+      });
+    }
+    return spots;
+  } catch {
+    return [];
+  }
 }
 
 async function searchNominatimSpots(params: {
@@ -98,7 +271,7 @@ async function searchNominatimSpots(params: {
     })
   );
 
-  const spots: PhotoSpot[] = [];
+  const rawSpots: PhotoSpot[] = [];
   for (const list of responses) {
     for (const item of list) {
       const pLat = Number(item.lat);
@@ -106,7 +279,7 @@ async function searchNominatimSpots(params: {
       if (Number.isNaN(pLat) || Number.isNaN(pLng)) continue;
 
       const name = item.name?.trim() || item.display_name?.split(',')[0]?.trim();
-      if (!name) continue;
+      if (!name || !isPhotogenicCandidate(name)) continue;
 
       const dist = haversineMeters(params.lat, params.lng, pLat, pLng);
       if (dist > params.radiusMeters * 1.35) continue;
@@ -114,7 +287,7 @@ async function searchNominatimSpots(params: {
       const rawCat = item.type || item.category || params.theme;
       const category = rawCat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-      spots.push({
+      rawSpots.push({
         id: `osm-${item.place_id}`,
         name,
         address: item.display_name || `${pLat.toFixed(4)}, ${pLng.toFixed(4)}`,
@@ -130,69 +303,47 @@ async function searchNominatimSpots(params: {
       });
     }
   }
-  return spots;
-}
 
-async function searchWikipediaLandmarks(params: {
-  lat: number;
-  lng: number;
-  radiusMeters: number;
-  theme: SpotTheme;
-}): Promise<PhotoSpot[]> {
-  try {
-    const r = Math.min(Math.max(params.radiusMeters, 1000), 10000);
-    const url =
-      `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
-      `&ggscoord=${params.lat}|${params.lng}&ggsradius=${r}&ggslimit=12` +
-      `&prop=coordinates|pageimages|description&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
-
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
-      signal: AbortSignal.timeout(5500),
-    });
-    if (!res.ok) return [];
-
-    const json = (await res.json()) as {
-      query?: {
-        pages?: Record<
-          string,
-          {
-            pageid: number;
-            title: string;
-            description?: string;
-            coordinates?: Array<{ lat: number; lon: number }>;
-            thumbnail?: { source: string };
-          }
-        >;
-      };
-    };
-
-    const pages = Object.values(json.query?.pages || {});
-    const spots: PhotoSpot[] = [];
-
-    for (const p of pages) {
-      const coord = p.coordinates?.[0];
-      if (!coord) continue;
-      spots.push({
-        id: `wiki-${p.pageid}`,
-        name: p.title,
-        address: p.description || 'Scenic nearby landmark',
-        category: 'Landmark & View',
-        lat: coord.lat,
-        lng: coord.lon,
-        distanceMeters: haversineMeters(params.lat, params.lng, coord.lat, coord.lon),
-        photoNames: [],
-        photoUrl: p.thumbnail?.source,
-        directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}`,
-        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.title)}`,
-        photographyTip: THEME_TIPS[params.theme],
-        source: 'openstreetmap',
+  // Enrich Nominatim place names with Wikipedia thumbnails in a single batch call
+  if (rawSpots.length > 0) {
+    try {
+      const titles = rawSpots.slice(0, 12).map((s) => s.name).join('|');
+      const wikiUrl =
+        `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(titles)}` +
+        `&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+      const r = await fetch(wikiUrl, {
+        headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
+        signal: AbortSignal.timeout(4000),
       });
+      if (r.ok) {
+        const j = (await r.json()) as {
+          query?: {
+            normalized?: Array<{ from: string; to: string }>;
+            redirects?: Array<{ from: string; to: string }>;
+            pages?: Record<string, { title: string; thumbnail?: { source: string } }>;
+          };
+        };
+        const thumbByTitle = new Map<string, string>();
+        for (const p of Object.values(j.query?.pages || {})) {
+          if (p.thumbnail?.source) thumbByTitle.set(p.title.toLowerCase(), p.thumbnail.source);
+        }
+        const redirectMap = new Map<string, string>();
+        for (const rd of [...(j.query?.normalized || []), ...(j.query?.redirects || [])]) {
+          redirectMap.set(rd.from.toLowerCase(), rd.to.toLowerCase());
+        }
+        for (const s of rawSpots) {
+          const lower = s.name.toLowerCase();
+          const target = redirectMap.get(lower) || lower;
+          const hit = thumbByTitle.get(target) || thumbByTitle.get(lower);
+          if (hit) s.photoUrl = hit;
+        }
+      }
+    } catch {
+      // Non-blocking thumbnail enrichment
     }
-    return spots;
-  } catch {
-    return [];
   }
+
+  return rawSpots;
 }
 
 async function searchFreeSpots(params: {
@@ -201,14 +352,15 @@ async function searchFreeSpots(params: {
   radiusMeters: number;
   theme: SpotTheme;
 }): Promise<PhotoSpot[]> {
-  const [nomSpots, wikiSpots] = await Promise.all([
+  const city = await reverseGeocodeCity(params.lat, params.lng);
+  const [wikiThemeSpots, wikiGeoSpots, nomSpots] = await Promise.all([
+    searchWikipediaThemeSpots({ ...params, city }),
+    searchWikipediaNearbyLandmarks(params),
     searchNominatimSpots(params),
-    searchWikipediaLandmarks(params),
   ]);
 
   const merged = new Map<string, PhotoSpot>();
-  // Include Nominatim theme-filtered spots first, plus landmark spots with thumbnails
-  for (const s of [...nomSpots, ...wikiSpots]) {
+  for (const s of [...wikiThemeSpots, ...wikiGeoSpots, ...nomSpots]) {
     const key = s.name.toLowerCase();
     const existing = merged.get(key);
     if (!existing) {
@@ -218,8 +370,14 @@ async function searchFreeSpots(params: {
     }
   }
 
+  // Prioritize spots with verified real photographs first, then sort by distance
   return Array.from(merged.values())
-    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    .sort((a, b) => {
+      const hasA = a.photoUrl ? 1 : 0;
+      const hasB = b.photoUrl ? 1 : 0;
+      if (hasA !== hasB) return hasB - hasA;
+      return a.distanceMeters - b.distanceMeters;
+    })
     .slice(0, 14);
 }
 
@@ -321,7 +479,7 @@ export async function searchNearbyPhotoSpots(params: {
 
       googleFallbackNotice =
         response.status === 403
-          ? 'Google Places API (New) denied access (billing or API enablement required) — showing free OpenStreetMap & Wikimedia spots instead.'
+          ? 'Google Places API (New) denied access (billing or API enablement required) — showing free OpenStreetMap & Wikimedia spots with real location photos.'
           : `Google Places returned HTTP ${response.status} — showing free OpenStreetMap & Wikimedia spots instead.`;
     } catch {
       googleFallbackNotice =
@@ -329,7 +487,7 @@ export async function searchNearbyPhotoSpots(params: {
     }
   } else {
     googleFallbackNotice =
-      'Google Places key not active — showing free OpenStreetMap & Wikimedia spots.';
+      'Google Places key not active — showing free OpenStreetMap & Wikimedia spots with real location photos.';
   }
 
   const freeSpots = await searchFreeSpots(params);
