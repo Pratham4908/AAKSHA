@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+.env
+.env.local
+client/.env
+client/.env.local
+client/public/wasm/
+*.log
+.DS_Store
+Thumbs.db
+coverage/
+.firebase/

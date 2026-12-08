@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AAKSHA — AI Personal Photography Coach</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('aaksha_theme_id') || 'system';
+          var darkSys = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var bgMap = {
+            'ivory-cream': '#FAF7F0',
+            'sky-blue': '#EFF6FC',
+            'soft-beige': '#F5EFE6',
+            'sage-green': '#F0F5F1',
+            'rose-mist': '#FBF1F4',
+            'midnight-dark': '#0B0F1A',
+            'deep-ocean': '#07141F',
+            'mocha-dark': '#140E0B',
+            'forest-dark': '#08130E',
+          };
+          var target = saved === 'system' ? (darkSys ? 'midnight-dark' : 'ivory-cream') : saved;
+          if (bgMap[target]) {
+            document.documentElement.style.backgroundColor = bgMap[target];
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
