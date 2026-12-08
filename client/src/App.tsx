@@ -26,7 +26,7 @@ import { SessionHistory } from './components/profile/SessionHistory';
 import { PersonalCoachPrefs } from './components/profile/PersonalCoachPrefs';
 
 function AakshaWorkspace() {
-  const { user, preferences, updatePreferences } = useAuth();
+  const { user, localProfileName, preferences, updatePreferences } = useAuth();
   const { showToast } = useToast();
 
   const [showSplash, setShowSplash] = useState(true);
@@ -186,6 +186,11 @@ function AakshaWorkspace() {
                 <>
                   <UserCheck className="h-3.5 w-3.5 theme-text-success" />
                   <span className="hidden sm:inline">{user.displayName || 'Account'}</span>
+                </>
+              ) : localProfileName ? (
+                <>
+                  <UserCheck className="h-3.5 w-3.5 theme-text-accent" />
+                  <span className="hidden sm:inline">{localProfileName}</span>
                 </>
               ) : (
                 <>

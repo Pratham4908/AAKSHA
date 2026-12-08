@@ -102,7 +102,12 @@ export const apiClient = {
     getJson<import('./goldenHourTypes').GoldenHourReport>(`/api/golden-hour?lat=${lat}&lng=${lng}`),
 
   getNearbyPhotoSpots: (params: { lat: number; lng: number; radius: number; theme: string }) =>
-    getJson<{ spots: PhotoSpotItem[]; cached: boolean }>(
+    getJson<{
+      spots: PhotoSpotItem[];
+      cached: boolean;
+      provider?: 'google_places' | 'openstreetmap_overpass';
+      notice?: string;
+    }>(
       `/api/places/nearby?lat=${params.lat}&lng=${params.lng}&radius=${params.radius}&theme=${encodeURIComponent(params.theme)}`
     ),
 };
@@ -116,7 +121,9 @@ export interface PhotoSpotItem {
   lng: number;
   distanceMeters: number;
   photoNames: string[];
+  photoUrl?: string;
   directionsUrl: string;
   googleMapsUrl: string;
   photographyTip: string;
+  source?: 'google_places' | 'openstreetmap';
 }

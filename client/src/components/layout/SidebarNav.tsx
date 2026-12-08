@@ -84,7 +84,7 @@ const MOBILE_TABS: Array<{ id: NavTab; label: string; icon: typeof Camera }> = [
 ];
 
 export function SidebarNav({ activeTab, onSelectTab, onOpenAuth }: SidebarNavProps) {
-  const { user } = useAuth();
+  const { user, localProfileName } = useAuth();
 
   return (
     <>
@@ -178,10 +178,14 @@ export function SidebarNav({ activeTab, onSelectTab, onOpenAuth }: SidebarNavPro
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-semibold theme-text-primary">
-                {user ? user.displayName || user.email || 'Signed In' : 'Guest Mode'}
+                {user ? user.displayName || user.email || 'Signed In' : localProfileName || 'Guest Mode'}
               </div>
               <div className="truncate text-[11px] theme-text-muted">
-                {user ? 'Private Cloud Sync Active' : 'Sign in to sync preferences'}
+                {user
+                  ? 'Private Cloud Sync Active'
+                  : localProfileName
+                    ? 'Local Studio Profile'
+                    : 'Sign in or set profile'}
               </div>
             </div>
           </button>

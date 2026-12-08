@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { KeyRound, LogOut, Mail, Shield, Trash2, User, X } from 'lucide-react';
+import { KeyRound, LogOut, Mail, Shield, Sparkles, Trash2, User, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
@@ -12,7 +12,9 @@ interface AuthModalProps {
 export function AuthModal({ open, onClose }: AuthModalProps) {
   const {
     user,
+    localProfileName,
     firebaseEnabled,
+    setLocalProfileName,
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
@@ -25,6 +27,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
   const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
   const [name, setName] = useState('');
+  const [guestDraftName, setGuestDraftName] = useState(localProfileName);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [newName, setNewName] = useState(user?.displayName || '');
@@ -97,6 +100,18 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSaveLocalProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalProfileName(guestDraftName);
+    showToast(
+      guestDraftName.trim()
+        ? `Local Studio Profile set for ${guestDraftName.trim()}.`
+        : 'Returned to anonymous Guest Mode.',
+      'success'
+    );
+    onClose();
   };
 
   return (
@@ -200,6 +215,50 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                   </div>
                 </div>
               </div>
+            ) : !firebaseEnabled ? (
+              <div className="space-y-4">
+                <div>
+                  <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold">
+                    <Sparkles className="h-3 w-3" />
+                    Local Studio Profile (No Billing Needed)
+                  </span>
+                  <h3 className="mt-2 text-lg font-bold theme-text-primary">AAKSHA Studio Profile</h3>
+                  <p className="mt-1 text-xs theme-text-secondary leading-relaxed">
+                    Firebase cloud keys are not added yet, so your themes, preferences, and saved sessions are stored privately on this browser via IndexedDB.
+                  </p>
+                </div>
+
+                <form onSubmit={handleSaveLocalProfile} className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs theme-text-muted">
+                      Your Name (for personalized studio greeting)
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
+                      <input
+                        type="text"
+                        value={guestDraftName}
+                        onChange={(e) => setGuestDraftName(e.target.value)}
+                        placeholder="e.g. Pratham"
+                        className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="theme-btn-primary w-full rounded-xl py-2.5 text-sm">
+                    Save Local Profile
+                  </button>
+                </form>
+
+                <div className="rounded-2xl theme-bg-subtle border theme-border p-3.5 text-[11px] theme-text-secondary space-y-1.5">
+                  <div className="font-semibold theme-text-primary">
+                    Want Google Sign-In & Cloud Sync? (100% Free — No Card Needed)
+                  </div>
+                  <p className="theme-text-muted">
+                    Firebase Spark Plan is free without billing: create a project at{' '}
+                    <code>console.firebase.google.com</code>, enable Authentication (Google + Email/Password), add a Web App, and paste the 6 <code>VITE_FIREBASE_*</code> values in <code>.env</code> / Vercel.
+                  </p>
+                </div>
+              </div>
             ) : (
               <div>
                 <h3 className="text-lg font-bold theme-text-primary">AAKSHA Account</h3>
@@ -207,13 +266,6 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                   Sign in to sync your theme, coaching style, and history privately, or continue in Guest Mode anytime.
                 </p>
 
-                {!firebaseEnabled && (
-                  <div className="theme-pill-accent mt-3 rounded-xl p-3 text-xs">
-                    Firebase web credentials are not configured in <code>client/.env</code> yet. All local features & themes work right away in Guest Mode!
-                  </div>
-                )}
-
-                {/* Animated Sliding Auth Mode Tabs */}
                 <div className="mt-4 flex gap-1 rounded-xl theme-bg-subtle p-1 text-xs">
                   {(['login', 'signup', 'reset'] as const).map((tab) => {
                     const active = mode === tab;
@@ -312,7 +364,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
                     <button
                       type="submit"
-                      disabled={busy || !firebaseEnabled}
+                      disabled={busy}
                       className="theme-btn-primary w-full rounded-xl py-2.5 text-sm disabled:opacity-50"
                     >
                       {busy
@@ -334,7 +386,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
                 <button
                   type="button"
-                  disabled={busy || !firebaseEnabled}
+                  disabled={busy}
                   onClick={handleGoogle}
                   className="theme-btn-secondary flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium disabled:opacity-50"
                 >

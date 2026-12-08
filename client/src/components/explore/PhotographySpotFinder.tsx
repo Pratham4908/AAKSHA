@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { APIProvider, AdvancedMarker, Map as GoogleMap, Pin, useMap } from '@vis.gl/react-google-maps';
-import { Compass, ExternalLink, LocateFixed, MapPin, Navigation, Search } from 'lucide-react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { Compass, ExternalLink, Info, LocateFixed, Navigation, Search } from 'lucide-react';
 import { apiClient, type PhotoSpotItem } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 
@@ -30,6 +32,81 @@ function MapCenterSync({ center }: { center: { lat: number; lng: number } }) {
   return null;
 }
 
+function LeafletSpotMap({
+  center,
+  spots,
+  selectedSpot,
+  onSelectSpot,
+}: {
+  center: { lat: number; lng: number };
+  spots: PhotoSpotItem[];
+  selectedSpot: PhotoSpotItem | null;
+  onSelectSpot: (spot: PhotoSpotItem) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = L.map(containerRef.current, {
+      center: [center.lat, center.lng],
+      zoom: 13,
+      zoomControl: true,
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    }).addTo(map);
+
+    layerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      layerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mapRef.current) {
+      mapRef.current.setView([center.lat, center.lng], 13, { animate: true });
+    }
+  }, [center.lat, center.lng]);
+
+  useEffect(() => {
+    const group = layerRef.current;
+    const map = mapRef.current;
+    if (!group || !map) return;
+
+    group.clearLayers();
+    for (const spot of spots) {
+      const isSelected = selectedSpot?.id === spot.id;
+      const marker = L.circleMarker([spot.lat, spot.lng], {
+        radius: isSelected ? 10 : 7,
+        color: isSelected ? '#ffffff' : '#f59e0b',
+        weight: isSelected ? 3 : 2,
+        fillColor: isSelected ? '#f59e0b' : '#18181b',
+        fillOpacity: 0.92,
+      });
+
+      marker.bindTooltip(`${spot.name} (${formatDistance(spot.distanceMeters)})`, {
+        direction: 'top',
+      });
+      marker.on('click', () => onSelectSpot(spot));
+      marker.addTo(group);
+    }
+
+    if (selectedSpot) {
+      map.panTo([selectedSpot.lat, selectedSpot.lng], { animate: true });
+    }
+  }, [spots, selectedSpot, onSelectSpot]);
+
+  return <div ref={containerRef} className="h-[440px] w-full z-0" />;
+}
+
 function formatDistance(meters: number) {
   return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
 }
@@ -47,12 +124,24 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
   const [radius, setRadius] = useState<number>(4000);
   const [spots, setSpots] = useState<PhotoSpotItem[]>([]);
   const [selectedSpot, setSelectedSpot] = useState<PhotoSpotItem | null>(null);
+  const [provider, setProvider] = useState<'google_places' | 'openstreetmap_overpass'>('openstreetmap_overpass');
+  const [notice, setNotice] = useState<string>('');
+  const [googleMapFailed, setGoogleMapFailed] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [serverError, setServerError] = useState<string>('');
+
+  useEffect(() => {
+    const win = window as unknown as { gm_authFailure?: () => void };
+    const prev = win.gm_authFailure;
+    win.gm_authFailure = () => {
+      setGoogleMapFailed(true);
+    };
+    return () => {
+      win.gm_authFailure = prev;
+    };
+  }, []);
 
   const fetchSpots = async (lat: number, lng: number, activeTheme: string, r: number) => {
     setLoading(true);
-    setServerError('');
     try {
       const res = await apiClient.getNearbyPhotoSpots({
         lat,
@@ -62,9 +151,10 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
       });
       setSpots(res.spots);
       setSelectedSpot(res.spots[0] || null);
+      setProvider(res.provider || 'openstreetmap_overpass');
+      setNotice(res.notice || '');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to fetch nearby photography spots.';
-      setServerError(msg);
+      showToast(err instanceof Error ? err.message : 'Unable to fetch nearby photography spots.', 'error');
       setSpots([]);
       setSelectedSpot(null);
     } finally {
@@ -107,19 +197,24 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
     });
   };
 
+  const useGoogleMapWidget =
+    Boolean(MAPS_BROWSER_KEY) && provider === 'google_places' && !googleMapFailed;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
             <Compass className="h-3.5 w-3.5" />
-            Google Maps & Places API (New)
+            {useGoogleMapWidget
+              ? 'Google Maps & Places API (New)'
+              : 'OpenStreetMap + Overpass (Free Spot Discovery)'}
           </span>
           <h2 className="mt-2 font-display text-2xl font-bold theme-text-primary">
             Photography Spot Finder
           </h2>
           <p className="mt-1 text-sm theme-text-secondary">
-            Discover nearby parks, gardens, viewpoints, streets, and landmarks tailored to your shoot style, with cached FieldMasks to preserve monthly free quotas.
+            Discover nearby parks, gardens, viewpoints, streets, and landmarks tailored to your shoot style, with directions.
           </p>
         </div>
 
@@ -154,6 +249,13 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
         </div>
       </div>
 
+      {notice && (
+        <div className="studio-card flex items-start gap-2.5 rounded-2xl px-4 py-3 text-xs theme-text-secondary">
+          <Info className="h-4 w-4 theme-text-accent shrink-0 mt-0.5" />
+          <span>{notice}</span>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {THEMES.map((t) => (
@@ -185,8 +287,9 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12 items-start">
+        {/* Map Panel (Google Maps when billing/keys active; interactive Leaflet + OpenStreetMap otherwise) */}
         <div className="studio-card overflow-hidden rounded-2xl lg:col-span-7">
-          {MAPS_BROWSER_KEY ? (
+          {useGoogleMapWidget ? (
             <div className="h-[440px] w-full">
               <APIProvider apiKey={MAPS_BROWSER_KEY}>
                 <GoogleMap
@@ -217,34 +320,24 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
               </APIProvider>
             </div>
           ) : (
-            <div className="flex h-[440px] flex-col items-center justify-center p-8 text-center space-y-3 theme-bg-subtle">
-              <MapPin className="h-10 w-10 theme-text-accent" />
-              <h3 className="text-base font-bold theme-text-primary">
-                Interactive Google Map Awaiting Browser Key
-              </h3>
-              <p className="max-w-md text-xs theme-text-secondary leading-relaxed">
-                Add <code className="theme-text-accent">VITE_GOOGLE_MAPS_API_KEY</code> in{' '}
-                <code>client/.env</code> (with Maps JavaScript API enabled) to render the interactive map here.
-              </p>
-              <a
-                href={`https://www.google.com/maps/search/${encodeURIComponent(`${theme} photography spots`)}/@${center.lat},${center.lng},14z`}
-                target="_blank"
-                rel="noreferrer"
-                className="theme-pill-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold hover:opacity-90"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Open Area directly in Google Maps
-              </a>
-            </div>
+            <LeafletSpotMap
+              center={{ lat: center.lat, lng: center.lng }}
+              spots={spots}
+              selectedSpot={selectedSpot}
+              onSelectSpot={setSelectedSpot}
+            />
           )}
         </div>
 
         <div className="space-y-4 lg:col-span-5">
           {selectedSpot && (
             <div className="studio-card-highlight overflow-hidden rounded-2xl">
-              {selectedSpot.photoNames[0] && (
+              {(selectedSpot.photoUrl || selectedSpot.photoNames[0]) && (
                 <img
-                  src={`/api/places/photo?name=${encodeURIComponent(selectedSpot.photoNames[0])}&maxWidthPx=720`}
+                  src={
+                    selectedSpot.photoUrl ||
+                    `/api/places/photo?name=${encodeURIComponent(selectedSpot.photoNames[0])}&maxWidthPx=720`
+                  }
                   alt={selectedSpot.name}
                   className="h-44 w-full object-cover bg-black/40"
                 />
@@ -275,21 +368,10 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
                     className="theme-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    Place Page
+                    View Map
                   </a>
                 </div>
               </div>
-            </div>
-          )}
-
-          {serverError && (
-            <div className="studio-card rounded-2xl p-4 text-xs space-y-2" style={{ borderColor: 'var(--accent-border)' }}>
-              <div className="font-semibold theme-text-primary">Places API Setup Required</div>
-              <p className="theme-text-secondary">{serverError}</p>
-              <p className="theme-text-muted">
-                To load live nearby parks, lakes, viewpoints & photos, set{' '}
-                <code className="theme-text-accent">GOOGLE_MAPS_SERVER_KEY</code> in root <code>.env</code> with Places API (New) enabled.
-              </p>
             </div>
           )}
 

@@ -15,13 +15,17 @@ import { loadCloudPreferences, saveCloudPreferences } from '../services/firestor
 import { loadLocalPreferences, saveLocalPreferences } from '../utils/localHistory';
 import { DEFAULT_USER_PREFERENCES, type UserPreferences } from '../types';
 
+const LOCAL_NAME_KEY = 'aaksha_local_profile_name';
+
 interface AuthContextValue {
   user: User | null;
+  localProfileName: string;
   authLoading: boolean;
   isGuestMode: boolean;
   firebaseEnabled: boolean;
   preferences: UserPreferences;
   updatePreferences: (next: Partial<UserPreferences>) => Promise<void>;
+  setLocalProfileName: (name: string) => void;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (name: string, email: string, password: string) => Promise<void>;
@@ -35,6 +39,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [localProfileName, setLocalProfileNameState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LOCAL_NAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [authLoading, setAuthLoading] = useState(true);
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
 
@@ -90,10 +101,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [preferences, user]
   );
 
+  const setLocalProfileName = useCallback((name: string) => {
+    const trimmed = name.trim();
+    setLocalProfileNameState(trimmed);
+    try {
+      if (trimmed) localStorage.setItem(LOCAL_NAME_KEY, trimmed);
+      else localStorage.removeItem(LOCAL_NAME_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const ensureFirebase = () => {
     if (!isFirebaseConfigured || !auth) {
       throw new Error(
-        'Firebase Auth is not configured yet. Add your Firebase keys in client/.env or continue using Guest Mode.'
+        'Firebase Auth is not configured yet. Add your Firebase keys in .env or use a Local Studio Profile.'
       );
     }
   };
@@ -143,11 +165,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        localProfileName,
         authLoading,
         isGuestMode: !user,
         firebaseEnabled: isFirebaseConfigured,
         preferences,
         updatePreferences,
+        setLocalProfileName,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,

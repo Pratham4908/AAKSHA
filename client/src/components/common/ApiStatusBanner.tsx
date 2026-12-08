@@ -42,10 +42,10 @@ export function ApiStatusBanner({ status, mapsConfigured }: ApiStatusBannerProps
           </span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-              placesReady ? 'theme-pill-success' : 'theme-bg-subtle theme-text-muted'
+              placesReady ? 'theme-pill-success' : 'theme-pill-success'
             }`}
           >
-            {placesReady ? 'Maps/Places Ready' : 'Maps Keys Optional'}
+            {placesReady ? 'Spot Finder (Maps + OSM)' : 'Spot Finder (Free OSM Active)'}
           </span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -97,7 +97,7 @@ export function ApiStatusBanner({ status, mapsConfigured }: ApiStatusBannerProps
                   Google Maps & Places + Firebase
                 </div>
                 <p className="mt-1 theme-text-muted">
-                  Add VITE_GOOGLE_MAPS_API_KEY (in client/.env) & GOOGLE_MAPS_SERVER_KEY (in .env) for interactive Spot Finder, and VITE_FIREBASE_* keys for Google/Email cloud accounts.
+                  Spot Finder works free via OpenStreetMap + Overpass automatically; add Maps/Places keys (in root .env or Vercel Env) for Google Place photos, and VITE_FIREBASE_* (free Spark Plan) for cloud login.
                 </p>
               </div>
             </div>

@@ -106,10 +106,10 @@ const gridItem = {
 };
 
 export function HomeStudio({ onNavigate, onReplayOnboarding }: HomeStudioProps) {
-  const { user, preferences } = useAuth();
+  const { user, localProfileName, preferences } = useAuth();
   const { activeTheme } = useTheme();
 
-  const firstName = user?.displayName?.split(' ')[0];
+  const firstName = (user?.displayName || localProfileName || '').split(' ')[0];
 
   return (
     <div className="space-y-7">
