@@ -3,12 +3,9 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
-import { apiClient } from './services/apiClient';
-import type { ServiceStatusReport } from './types';
 import type { PoseTemplate } from './utils/poseLibrary';
 import { getRouteTitle, normalizePathname, type AppRoute } from './utils/router';
 import { generateSampleSceneDataUrl, type SampleSceneId } from './utils/samplePhotos';
-import { ApiStatusBanner } from './components/common/ApiStatusBanner';
 import { HelpDrawer } from './components/common/HelpDrawer';
 import { PermissionModal, type PermissionKind } from './components/common/PermissionModal';
 import { SignInPage } from './components/layout/SignInPage';
@@ -47,7 +44,6 @@ function AakshaWorkspace() {
 
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [serviceStatus, setServiceStatus] = useState<ServiceStatusReport | null>(null);
 
   const [selectedPoseId, setSelectedPoseId] = useState<string | undefined>(undefined);
   const [analysisSeedImage, setAnalysisSeedImage] = useState<string | null>(null);
@@ -59,13 +55,6 @@ function AakshaWorkspace() {
     kind: PermissionKind;
     onConfirm: () => void;
   } | null>(null);
-
-  useEffect(() => {
-    apiClient
-      .getStatus()
-      .then(setServiceStatus)
-      .catch(() => {});
-  }, []);
 
   // Sync browser back/forward navigation with History API
   useEffect(() => {
@@ -179,13 +168,6 @@ function AakshaWorkspace() {
     showToast('Original photo loaded as BEFORE. Upload your improved retake as AFTER.', 'info');
   };
 
-  const mapsConfigured = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
-  const showBanner =
-    currentRoute === '/studio' ||
-    currentRoute === '/analysis' ||
-    currentRoute === '/spots' ||
-    currentRoute === '/dashboard';
-
   return (
     <MotionConfig reducedMotion={effectiveReducedMotion ? 'always' : 'user'}>
       <div className="min-h-screen flex flex-col theme-text-primary">
@@ -199,7 +181,6 @@ function AakshaWorkspace() {
         />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
-          {showBanner && <ApiStatusBanner status={serviceStatus} mapsConfigured={mapsConfigured} />}
 
           <AnimatePresence mode="wait">
             <motion.div

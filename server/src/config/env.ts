@@ -85,29 +85,15 @@ export function getServiceStatus() {
   return {
     gemini: {
       configured: Boolean(env.GEMINI_API_KEY || env.OPENAI_API_KEY),
-      model: env.GEMINI_API_KEY ? env.GEMINI_MODEL : env.OPENAI_MODEL,
-      billingNote:
-        'Cloud AI photography coaching active with automatic on-device telemetry fallback.',
     },
     placesProxy: {
       configured: Boolean(env.GOOGLE_MAPS_SERVER_KEY),
-      billingNote:
-        'Location scouting powered with automatic OpenStreetMap & Wikimedia photo fallback.',
     },
     goldenHour: {
       configured: true,
-      provider: 'Open-Meteo + Astronomical Solar Math',
     },
     onDeviceCV: {
       configured: true,
-      provider: 'On-Device Computer Vision & Local Optical Telemetry',
-    },
-    auth: {
-      firebaseConfigured: Boolean(env.FIREBASE_PROJECT_ID),
-      studioAuthAvailable: true,
-      provider: Boolean(env.FIREBASE_PROJECT_ID)
-        ? 'Cloud Auth + OTP Studio Auth'
-        : 'AAKSHA Studio Auth',
     },
   };
 }

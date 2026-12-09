@@ -73,14 +73,14 @@ export function HelpDrawer({ open, onClose, onNavigate }: HelpDrawerProps) {
                   Camera & Microphone Permissions
                 </div>
                 <p className="theme-text-secondary leading-relaxed">
-                  Camera access starts only after you press <strong>Enable Camera</strong> in Camera Studio. Live MediaPipe pose & pixel lighting run 100% locally in your browser — continuous video frames never leave your device.
+                  Camera access starts only after you press <strong>Enable Camera</strong> in Camera Studio. Live pose &amp; pixel lighting telemetry run 100% locally in your browser — continuous video frames never leave your device.
                 </p>
               </div>
 
               <div className="studio-card rounded-2xl p-4 space-y-1.5">
                 <div className="font-semibold theme-text-primary flex items-center gap-2">
                   <ImagePlus className="h-4 w-4 theme-text-accent" />
-                  Cloud AI Photo Uploads
+                  On-Demand AI Photo Analysis
                 </div>
                 <p className="theme-text-secondary leading-relaxed">
                   Single compressed images are analyzed by AI only when you explicitly click <strong>Ask AI Coach</strong>, <strong>Analyze</strong>, or <strong>Compare</strong>. AAKSHA evaluates lighting, framing, angle, and composition — never physical appearance.
@@ -100,10 +100,10 @@ export function HelpDrawer({ open, onClose, onNavigate }: HelpDrawerProps) {
               <div className="theme-pill-success rounded-2xl p-4 space-y-1">
                 <div className="font-semibold flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4" />
-                  Guest Mode vs Account Sync
+                  Guest Mode &amp; Account Privacy
                 </div>
                 <p className="leading-relaxed theme-text-primary">
-                  Guest Mode stores themes, editor sessions, and history locally inside your browser. Cloud sync activates only when you are signed into a cloud account.
+                  Guest Mode and signed-in Studio profiles isolate themes, editor sessions, and saved practice history per account inside this browser.
                 </p>
               </div>
             </div>

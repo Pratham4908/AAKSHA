@@ -340,9 +340,7 @@ export function PhotographySpotFinder({ onRequestLocation }: PhotographySpotFind
         <div>
           <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
             <Compass className="h-3.5 w-3.5" />
-            {useGoogleMapWidget
-              ? 'Google Maps & Places API (New)'
-              : 'OpenStreetMap + Wikimedia Photo Discovery'}
+            Interactive Photo Spot Map
           </span>
           <h2 className="mt-2 font-display text-2xl font-bold theme-text-primary">
             Photography Spot Finder
