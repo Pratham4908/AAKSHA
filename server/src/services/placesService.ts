@@ -43,15 +43,6 @@ const NOMINATIM_QUERIES: Record<SpotTheme, string[]> = {
   architecture: ['monument', 'museum', 'temple'],
 };
 
-const WIKI_THEME_QUERY: Record<SpotTheme, string> = {
-  all: 'park OR garden OR monument OR fort OR lake OR viewpoint',
-  portraits: 'garden OR park OR monument OR heritage OR plaza',
-  nature: 'park OR garden OR botanical OR lake OR sanctuary OR lake',
-  sunset: 'lake OR viewpoint OR fort OR waterfront OR ridge OR park',
-  street: 'market OR bazaar OR square OR chowk OR heritage',
-  architecture: 'tomb OR fort OR temple OR palace OR museum OR monument',
-};
-
 const THEME_TIPS: Record<SpotTheme, string> = {
   all: 'Scout open shade edges and clean leading lines away from parked traffic.',
   portraits: 'Use leafy archways or soft shaded facades for clean bokeh and even skin lighting.',
@@ -62,7 +53,10 @@ const THEME_TIPS: Record<SpotTheme, string> = {
 };
 
 const NON_PHOTOGENIC_RE =
-  /\b(attack|bombing|murder|riot|massacre|election|constituency|ministry|department of|legislative|parliament|rajya sabha|lok sabha|supreme court|high court|metro station|railway station|bus stand|hospital|clinic|capital city|airport|secretariat)\b/i;
+  /\b(attack|bombing|murder|riot|massacre|election|constituency|ministry|department of|legislative|parliament|rajya sabha|lok sabha|supreme court|high court|district court|metro station|railway station|bus stand|hospital|clinic|medical college|capital city|airport|secretariat|communist party|bharatiya janata|indian national congress|political party|embassy|high commission|consulate|police station|headquarters|municipal corporation|commissioner|bureau)\b/i;
+
+const NON_SCENE_FILE_RE =
+  /\b(tikki|chaat|biryani|dosa|curry|recipe|logo|emblem|flag|coat of arms|signature|map of|diagram|chart|portrait of|minister|politician|protest|meeting|document|letter|stamp|coin|banknote)\b/i;
 
 function isPhotogenicCandidate(title: string, desc = ''): boolean {
   const combined = `${title} ${desc}`;
@@ -81,90 +75,84 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
   return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-async function reverseGeocodeCity(lat: number, lng: number): Promise<string> {
-  try {
-    const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&zoom=10&format=jsonv2`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!res.ok) return '';
-    const json = (await res.json()) as {
-      address?: { city?: string; town?: string; state_district?: string; state?: string };
-      name?: string;
-    };
-    return (
-      json.address?.city ||
-      json.address?.town ||
-      json.address?.state_district ||
-      json.address?.state ||
-      json.name ||
-      ''
-    );
-  } catch {
-    return '';
+function toWikimediaThumb(rawUrl: string): string {
+  const httpsUrl = rawUrl.replace(/^http:\/\//i, 'https://');
+  if (httpsUrl.includes('Special:FilePath/') && !httpsUrl.includes('?')) {
+    return `${httpsUrl}?width=640`;
   }
+  return httpsUrl;
 }
 
-async function searchWikipediaThemeSpots(params: {
+async function searchWikidataLandmarks(params: {
   lat: number;
   lng: number;
-  city: string;
   radiusMeters: number;
   theme: SpotTheme;
 }): Promise<PhotoSpot[]> {
-  if (!params.city) return [];
   try {
-    const q = `${params.city} (${WIKI_THEME_QUERY[params.theme]})`;
-    const url =
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
-      `&gsrsearch=${encodeURIComponent(q)}&gsrlimit=20&redirects=1` +
-      `&prop=coordinates|pageimages|description&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+    const radiusKm = Math.min(18, Math.max(3, Math.round(params.radiusMeters / 1000) + 2));
+    const sparql = `SELECT ?place ?placeLabel ?placeDescription ?coord ?img WHERE {
+      SERVICE wikibase:around {
+        ?place wdt:P625 ?coord .
+        bd:serviceParam wikibase:center "Point(${params.lng} ${params.lat})"^^geo:wktLiteral .
+        bd:serviceParam wikibase:radius "${radiusKm}" .
+      }
+      ?place wdt:P18 ?img .
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+    } LIMIT 30`;
 
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
-      signal: AbortSignal.timeout(5500),
-    });
+    const res = await fetch(
+      `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
+      {
+        headers: {
+          'User-Agent': 'AAKSHA-PhotographyCoach/1.0 (https://github.com/Pratham4908/AAKSHA)',
+          Accept: 'application/sparql-results+json',
+        },
+        signal: AbortSignal.timeout(10000),
+      },
+    );
     if (!res.ok) return [];
 
     const json = (await res.json()) as {
-      query?: {
-        pages?: Record<
-          string,
-          {
-            pageid: number;
-            title: string;
-            description?: string;
-            coordinates?: Array<{ lat: number; lon: number }>;
-            thumbnail?: { source: string };
-          }
-        >;
+      results?: {
+        bindings?: Array<{
+          place?: { value?: string };
+          placeLabel?: { value?: string };
+          placeDescription?: { value?: string };
+          coord?: { value?: string };
+          img?: { value?: string };
+        }>;
       };
     };
 
-    const maxRange = Math.max(params.radiusMeters * 2.5, 16000);
     const spots: PhotoSpot[] = [];
+    for (const row of json.results?.bindings || []) {
+      const name = row.placeLabel?.value?.trim();
+      const desc = row.placeDescription?.value?.trim() || '';
+      const coordStr = row.coord?.value || '';
+      const imgRaw = row.img?.value;
+      if (!name || /^Q\d+$/.test(name) || !imgRaw) continue;
+      if (!isPhotogenicCandidate(name, desc)) continue;
 
-    for (const p of Object.values(json.query?.pages || {})) {
-      const coord = p.coordinates?.[0];
-      if (!coord || !p.thumbnail?.source) continue;
-      if (!isPhotogenicCandidate(p.title, p.description)) continue;
+      const match = /Point\(([-\d.]+)\s+([-\d.]+)\)/.exec(coordStr);
+      if (!match) continue;
+      const pLng = Number(match[1]);
+      const pLat = Number(match[2]);
+      if (Number.isNaN(pLat) || Number.isNaN(pLng)) continue;
 
-      const dist = haversineMeters(params.lat, params.lng, coord.lat, coord.lon);
-      if (dist > maxRange) continue;
-
+      const qid = row.place?.value?.split('/').pop() || `${pLat},${pLng}`;
       spots.push({
-        id: `wiki-t-${p.pageid}`,
-        name: p.title,
-        address: p.description || `${params.city} scenic spot`,
-        category: `${params.theme === 'all' ? 'Scenic' : params.theme.replace(/^\w/, (c) => c.toUpperCase())} Spot`,
-        lat: coord.lat,
-        lng: coord.lon,
-        distanceMeters: dist,
+        id: `wd-${qid}`,
+        name,
+        address: desc || 'Verified landmark & photo spot',
+        category: `${params.theme === 'all' ? 'Scenic' : params.theme.replace(/^\w/, (c) => c.toUpperCase())} Landmark`,
+        lat: pLat,
+        lng: pLng,
+        distanceMeters: haversineMeters(params.lat, params.lng, pLat, pLng),
         photoNames: [],
-        photoUrl: p.thumbnail.source,
-        directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}`,
-        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.title)}`,
+        photoUrl: toWikimediaThumb(imgRaw),
+        directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}`,
         photographyTip: THEME_TIPS[params.theme],
         source: 'openstreetmap',
       });
@@ -175,22 +163,22 @@ async function searchWikipediaThemeSpots(params: {
   }
 }
 
-async function searchWikipediaNearbyLandmarks(params: {
+async function searchWikimediaCommonsGeoPhotos(params: {
   lat: number;
   lng: number;
   radiusMeters: number;
   theme: SpotTheme;
 }): Promise<PhotoSpot[]> {
   try {
-    const r = Math.min(Math.max(params.radiusMeters * 1.5, 3500), 10000);
+    const r = Math.min(Math.max(params.radiusMeters, 3000), 10000);
     const url =
-      `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch` +
-      `&ggscoord=${params.lat}|${params.lng}&ggsradius=${Math.round(r)}&ggslimit=25&redirects=1` +
-      `&prop=coordinates|pageimages|description&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+      `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch` +
+      `&ggscoord=${params.lat}|${params.lng}&ggsradius=${Math.round(r)}&ggsnamespace=6&ggslimit=24` +
+      `&prop=coordinates|imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`;
 
     const res = await fetch(url, {
       headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return [];
 
@@ -201,9 +189,8 @@ async function searchWikipediaNearbyLandmarks(params: {
           {
             pageid: number;
             title: string;
-            description?: string;
             coordinates?: Array<{ lat: number; lon: number }>;
-            thumbnail?: { source: string };
+            imageinfo?: Array<{ thumburl?: string; url?: string; mime?: string }>;
           }
         >;
       };
@@ -212,21 +199,38 @@ async function searchWikipediaNearbyLandmarks(params: {
     const spots: PhotoSpot[] = [];
     for (const p of Object.values(json.query?.pages || {})) {
       const coord = p.coordinates?.[0];
-      if (!coord || !p.thumbnail?.source) continue;
-      if (!isPhotogenicCandidate(p.title, p.description)) continue;
+      const info = p.imageinfo?.[0];
+      const thumb = info?.thumburl || info?.url;
+      if (!coord || !thumb) continue;
+      if (info?.mime && !info.mime.startsWith('image/jpeg') && !info.mime.startsWith('image/png')) continue;
+
+      const cleanTitle = p.title
+        .replace(/^File:/i, '')
+        .replace(/\.[a-z0-9]+$/i, '')
+        .replace(/\s*\(Unsplash[^)]*\)/gi, '')
+        .replace(/[_-]+/g, ' ')
+        .trim();
+      if (
+        cleanTitle.length < 4 ||
+        /^(new delhi|mumbai|delhi|india)[,\s]*india?$/i.test(cleanTitle) ||
+        !isPhotogenicCandidate(cleanTitle) ||
+        NON_SCENE_FILE_RE.test(cleanTitle)
+      ) {
+        continue;
+      }
 
       spots.push({
-        id: `wiki-g-${p.pageid}`,
-        name: p.title,
-        address: p.description || 'Scenic nearby landmark',
-        category: 'Landmark & Photo Spot',
+        id: `commons-${p.pageid}`,
+        name: cleanTitle.slice(0, 64),
+        address: 'Real photo captured nearby',
+        category: 'Photo Location',
         lat: coord.lat,
         lng: coord.lon,
         distanceMeters: haversineMeters(params.lat, params.lng, coord.lat, coord.lon),
         photoNames: [],
-        photoUrl: p.thumbnail.source,
+        photoUrl: thumb.replace(/^http:\/\//i, 'https://'),
         directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}`,
-        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.title)}`,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${coord.lat},${coord.lon}`,
         photographyTip: THEME_TIPS[params.theme],
         source: 'openstreetmap',
       });
@@ -243,36 +247,28 @@ async function searchNominatimSpots(params: {
   radiusMeters: number;
   theme: SpotTheme;
 }): Promise<PhotoSpot[]> {
-  const degDelta = Math.min(0.14, Math.max(0.02, params.radiusMeters / 111000));
+  const degDelta = Math.min(0.18, Math.max(0.03, params.radiusMeters / 111000));
   const viewbox = `${(params.lng - degDelta).toFixed(4)},${(params.lat + degDelta).toFixed(4)},${(params.lng + degDelta).toFixed(4)},${(params.lat - degDelta).toFixed(4)}`;
-  const terms = NOMINATIM_QUERIES[params.theme] || NOMINATIM_QUERIES.all;
+  const primaryTerm = (NOMINATIM_QUERIES[params.theme] || NOMINATIM_QUERIES.all)[0];
 
-  const responses = await Promise.all(
-    terms.slice(0, 2).map(async (term) => {
-      try {
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(term)}&format=jsonv2&limit=8&bounded=1&viewbox=${viewbox}`;
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
-          signal: AbortSignal.timeout(5500),
-        });
-        if (!res.ok) return [];
-        return (await res.json()) as Array<{
-          place_id: number;
-          name?: string;
-          display_name?: string;
-          lat: string;
-          lon: string;
-          type?: string;
-          category?: string;
-        }>;
-      } catch {
-        return [];
-      }
-    })
-  );
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(primaryTerm)}&format=jsonv2&limit=10&bounded=1&viewbox=${viewbox}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0 (https://github.com/Pratham4908/AAKSHA)' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return [];
+    const list = (await res.json()) as Array<{
+      place_id: number;
+      name?: string;
+      display_name?: string;
+      lat: string;
+      lon: string;
+      type?: string;
+      category?: string;
+    }>;
 
-  const rawSpots: PhotoSpot[] = [];
-  for (const list of responses) {
+    const rawSpots: PhotoSpot[] = [];
     for (const item of list) {
       const pLat = Number(item.lat);
       const pLng = Number(item.lon);
@@ -282,7 +278,7 @@ async function searchNominatimSpots(params: {
       if (!name || !isPhotogenicCandidate(name)) continue;
 
       const dist = haversineMeters(params.lat, params.lng, pLat, pLng);
-      if (dist > params.radiusMeters * 1.35) continue;
+      if (dist > params.radiusMeters * 1.5) continue;
 
       const rawCat = item.type || item.category || params.theme;
       const category = rawCat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -302,48 +298,10 @@ async function searchNominatimSpots(params: {
         source: 'openstreetmap',
       });
     }
+    return rawSpots;
+  } catch {
+    return [];
   }
-
-  // Enrich Nominatim place names with Wikipedia thumbnails in a single batch call
-  if (rawSpots.length > 0) {
-    try {
-      const titles = rawSpots.slice(0, 12).map((s) => s.name).join('|');
-      const wikiUrl =
-        `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(titles)}` +
-        `&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
-      const r = await fetch(wikiUrl, {
-        headers: { 'User-Agent': 'AAKSHA-PhotographyCoach/1.0' },
-        signal: AbortSignal.timeout(4000),
-      });
-      if (r.ok) {
-        const j = (await r.json()) as {
-          query?: {
-            normalized?: Array<{ from: string; to: string }>;
-            redirects?: Array<{ from: string; to: string }>;
-            pages?: Record<string, { title: string; thumbnail?: { source: string } }>;
-          };
-        };
-        const thumbByTitle = new Map<string, string>();
-        for (const p of Object.values(j.query?.pages || {})) {
-          if (p.thumbnail?.source) thumbByTitle.set(p.title.toLowerCase(), p.thumbnail.source);
-        }
-        const redirectMap = new Map<string, string>();
-        for (const rd of [...(j.query?.normalized || []), ...(j.query?.redirects || [])]) {
-          redirectMap.set(rd.from.toLowerCase(), rd.to.toLowerCase());
-        }
-        for (const s of rawSpots) {
-          const lower = s.name.toLowerCase();
-          const target = redirectMap.get(lower) || lower;
-          const hit = thumbByTitle.get(target) || thumbByTitle.get(lower);
-          if (hit) s.photoUrl = hit;
-        }
-      }
-    } catch {
-      // Non-blocking thumbnail enrichment
-    }
-  }
-
-  return rawSpots;
 }
 
 async function searchOverpassSpots(params: {
@@ -425,16 +383,15 @@ async function searchFreeSpots(params: {
   radiusMeters: number;
   theme: SpotTheme;
 }): Promise<PhotoSpot[]> {
-  const city = await reverseGeocodeCity(params.lat, params.lng);
-  const [wikiThemeSpots, wikiGeoSpots, nomSpots, overpassSpots] = await Promise.all([
-    searchWikipediaThemeSpots({ ...params, city }),
-    searchWikipediaNearbyLandmarks(params),
+  const [wikidataSpots, commonsSpots, nomSpots, overpassSpots] = await Promise.all([
+    searchWikidataLandmarks(params),
+    searchWikimediaCommonsGeoPhotos(params),
     searchNominatimSpots(params),
     searchOverpassSpots(params),
   ]);
 
   const merged = new Map<string, PhotoSpot>();
-  for (const s of [...wikiThemeSpots, ...wikiGeoSpots, ...nomSpots, ...overpassSpots]) {
+  for (const s of [...wikidataSpots, ...commonsSpots, ...nomSpots, ...overpassSpots]) {
     const key = s.name.toLowerCase();
     const existing = merged.get(key);
     if (!existing) {
@@ -444,18 +401,18 @@ async function searchFreeSpots(params: {
     }
   }
 
-  // Prioritize spots with verified real photographs first, then sort by distance
   return Array.from(merged.values())
     .sort((a, b) => {
-      const hasA = a.photoUrl ? 1 : 0;
-      const hasB = b.photoUrl ? 1 : 0;
-      if (hasA !== hasB) return hasB - hasA;
-      return a.distanceMeters - b.distanceMeters;
+      const rank = (s: PhotoSpot) =>
+        (s.photoUrl ? 20 : 0) + (s.id.startsWith('wd-') ? 10 : s.id.startsWith('commons-') ? 5 : 0);
+      const diff = rank(b) - rank(a);
+      return diff !== 0 ? diff : a.distanceMeters - b.distanceMeters;
     })
     .slice(0, 14);
 }
 
 const spotsCache = new Map<string, { expiresAt: number; result: SpotSearchResult }>();
+let googlePlacesDeniedUntil = 0;
 
 export async function searchNearbyPhotoSpots(params: {
   lat: number;
@@ -471,7 +428,7 @@ export async function searchNearbyPhotoSpots(params: {
 
   let googleFallbackNotice: string | undefined;
 
-  if (env.GOOGLE_MAPS_SERVER_KEY) {
+  if (env.GOOGLE_MAPS_SERVER_KEY && Date.now() >= googlePlacesDeniedUntil) {
     try {
       const includedTypes = THEME_TYPES[params.theme] || THEME_TYPES.all;
       const fieldMask = [
@@ -549,6 +506,10 @@ export async function searchNearbyPhotoSpots(params: {
           spotsCache.set(key, { expiresAt: Date.now() + 10 * 60 * 1000, result });
         }
         return result;
+      }
+
+      if (response.status === 403 || response.status === 401) {
+        googlePlacesDeniedUntil = Date.now() + 15 * 60 * 1000;
       }
 
       googleFallbackNotice =

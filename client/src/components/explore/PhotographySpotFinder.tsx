@@ -139,8 +139,8 @@ function LeafletSpotMap({
       const size = isSelected ? 48 : 38;
 
       const markerHtml = imgSrc
-        ? `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;border:3px solid ${borderColor};overflow:hidden;background:#18181b;box-shadow:0 6px 18px rgba(0,0,0,0.45);transition:transform 0.2s;">
-             <img src="${escapeAttr(imgSrc)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />
+        ? `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;border:3px solid ${borderColor};overflow:hidden;background:#18181b;color:#fbbf24;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,0.45);transition:transform 0.2s;">
+             <img src="${escapeAttr(imgSrc)}" alt="" loading="lazy" onerror="this.style.display='none';if(this.parentElement)this.parentElement.textContent='📷';" style="width:100%;height:100%;object-fit:cover;display:block;" />
            </div>`
         : `<div style="width:${size}px;height:${size}px;border-radius:9999px;border:3px solid ${borderColor};background:${isSelected ? '#f59e0b' : '#18181b'};color:${isSelected ? '#09090b' : '#fbbf24'};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,0.45);">📷</div>`;
 
@@ -158,7 +158,7 @@ function LeafletSpotMap({
         <div style="width:215px;font-family:Inter,system-ui,sans-serif;color:#18181b;">
           ${
             imgSrc
-              ? `<img src="${escapeAttr(imgSrc)}" alt="${escapeHtml(spot.name)}" style="width:100%;height:112px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:block;background:#09090b;" />`
+              ? `<img src="${escapeAttr(imgSrc)}" alt="${escapeHtml(spot.name)}" loading="lazy" onerror="this.style.display='none';" style="width:100%;height:112px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:block;background:#09090b;" />`
               : ''
           }
           <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#b45309;">
