@@ -1,5 +1,26 @@
 import type { StudioUser } from '../types';
 
+export interface ClientAuthMethods {
+  password: boolean;
+  emailOtp: boolean;
+  phoneOtp: boolean;
+}
+
+export async function studioFetchAuthMethods(): Promise<ClientAuthMethods> {
+  try {
+    const res = await fetch('/api/auth/methods', { method: 'GET', credentials: 'include' });
+    if (!res.ok) return { password: true, emailOtp: false, phoneOtp: false };
+    const data = (await res.json().catch(() => ({}))) as Partial<ClientAuthMethods>;
+    return {
+      password: data.password ?? true,
+      emailOtp: Boolean(data.emailOtp),
+      phoneOtp: Boolean(data.phoneOtp),
+    };
+  } catch {
+    return { password: true, emailOtp: false, phoneOtp: false };
+  }
+}
+
 export interface ClientOtpChallenge {
   ok: true;
   channel: 'email' | 'phone';

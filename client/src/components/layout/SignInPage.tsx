@@ -20,7 +20,11 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import type { ClientOtpChallenge } from '../../utils/localAuthStore';
+import {
+  studioFetchAuthMethods,
+  type ClientAuthMethods,
+  type ClientOtpChallenge,
+} from '../../utils/localAuthStore';
 import type { AppRoute } from '../../utils/router';
 import { exportStudioBackup, importStudioBackup } from '../../utils/studioBackup';
 
@@ -60,6 +64,11 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
   const { effectiveReducedMotion } = useTheme();
   const { showToast } = useToast();
 
+  const [authMethods, setAuthMethods] = useState<ClientAuthMethods>({
+    password: true,
+    emailOtp: false,
+    phoneOtp: false,
+  });
   const [authMethod, setAuthMethod] = useState<SignInMethodTab>('password');
   const [passwordSubMode, setPasswordSubMode] = useState<'login' | 'signup'>('login');
 
@@ -94,6 +103,19 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
   useEffect(() => {
     setNewName(user?.displayName || '');
   }, [user?.displayName]);
+
+  useEffect(() => {
+    let active = true;
+    studioFetchAuthMethods().then((methods) => {
+      if (!active) return;
+      setAuthMethods(methods);
+      if (!methods.emailOtp && authMethod === 'email_otp') setAuthMethod('password');
+      if (!methods.phoneOtp && authMethod === 'phone_otp') setAuthMethod('password');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -254,19 +276,31 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
     ((authMethod === 'email_otp' && activeChallenge?.channel === 'email') ||
       (authMethod === 'phone_otp' && activeChallenge?.channel === 'phone'));
 
+  const availableTabs = [
+    ...(authMethods.emailOtp ? [{ id: 'email_otp' as const, label: 'Email OTP', icon: Mail }] : []),
+    ...(authMethods.phoneOtp ? [{ id: 'phone_otp' as const, label: 'Mobile OTP', icon: Smartphone }] : []),
+    { id: 'password' as const, label: 'Password', icon: KeyRound },
+  ];
+
+  const methodLabels = [
+    'Email & Password',
+    ...(authMethods.emailOtp ? ['Email OTP'] : []),
+    ...(authMethods.phoneOtp ? ['Mobile OTP'] : []),
+    ...(firebaseEnabled ? ['Google'] : []),
+  ];
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-10">
       <div>
         <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
           <Shield className="h-3.5 w-3.5" />
-          Email OTP · Mobile OTP · Password{firebaseEnabled ? ' · Google' : ''}
+          {methodLabels.join(' · ')}
         </span>
         <h1 className="mt-2 font-display text-2xl font-extrabold sm:text-3xl theme-text-primary">
-          {user ? 'Your AAKSHA Studio Account' : 'Verify & Sign In to Your Studio'}
+          {user ? 'Your AAKSHA Studio Account' : 'Sign In to Your Studio'}
         </h1>
         <p className="mt-1 text-sm theme-text-secondary max-w-2xl">
-          Sign in cleanly with a 6-digit <strong>Email OTP</strong>, <strong>Mobile SMS OTP</strong>, or{' '}
-          <strong>Password</strong> — or continue instantly in Guest Mode without an account.
+          Sign in with your studio account or continue right away in Guest Mode with private local history.
         </p>
       </div>
 
@@ -471,48 +505,45 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Primary 3-Method Auth Selector: Email OTP | Mobile OTP | Password */}
-              <div
-                className="grid grid-cols-3 gap-1.5 rounded-2xl theme-bg-subtle border theme-border p-1"
-                role="tablist"
-                aria-label="Choose sign-in verification method"
-              >
-                {(
-                  [
-                    { id: 'email_otp', label: 'Email OTP', icon: Mail },
-                    { id: 'phone_otp', label: 'Mobile OTP', icon: Smartphone },
-                    { id: 'password', label: 'Password', icon: KeyRound },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  const active = authMethod === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        setAuthMethod(tab.id);
-                        setError('');
-                      }}
-                      className={`relative flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs font-semibold transition-colors ${
-                        active ? 'text-white' : 'theme-text-muted hover:theme-text-primary'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId={effectiveReducedMotion ? undefined : 'signin-method-pill'}
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="studio-gradient-cta absolute inset-0 rounded-xl"
-                        />
-                      )}
-                      <Icon className="relative z-10 h-3.5 w-3.5" />
-                      <span className="relative z-10">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {availableTabs.length > 1 && (
+                <div
+                  className={`grid gap-1.5 rounded-2xl theme-bg-subtle border theme-border p-1 ${
+                    availableTabs.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                  }`}
+                  role="tablist"
+                  aria-label="Choose sign-in verification method"
+                >
+                  {availableTabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = authMethod === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setAuthMethod(tab.id);
+                          setError('');
+                        }}
+                        className={`relative flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs font-semibold transition-colors ${
+                          active ? 'text-white' : 'theme-text-muted hover:theme-text-primary'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId={effectiveReducedMotion ? undefined : 'signin-method-pill'}
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="studio-gradient-cta absolute inset-0 rounded-xl"
+                          />
+                        )}
+                        <Icon className="relative z-10 h-3.5 w-3.5" />
+                        <span className="relative z-10">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {error && (
                 <div role="alert" className="theme-pill-danger rounded-xl p-3 text-xs">
@@ -825,7 +856,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                 <div className="rounded-2xl theme-bg-subtle border theme-border p-3 text-[11px] theme-text-muted flex items-start gap-2">
                   <CloudOff className="h-4 w-4 shrink-0 mt-0.5 theme-text-accent" />
                   <span>
-                    Sign in seamlessly with Email OTP, Mobile OTP, or Password, or explore immediately in Guest Mode.
+                    Sign in with Email &amp; Password to keep a dedicated workspace per account, or explore immediately in Guest Mode.
                   </span>
                 </div>
               )}

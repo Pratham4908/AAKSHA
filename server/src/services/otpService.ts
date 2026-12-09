@@ -30,6 +30,20 @@ export function setOtpTestTransportForTests(fn: TestOtpTransport | null): void {
   testOtpTransport = fn;
 }
 
+export function getOtpDeliveryCapabilities(): { emailOtp: boolean; phoneOtp: boolean } {
+  const emailOtp = Boolean(
+    process.env.RESEND_API_KEY?.trim() ||
+      process.env.BREVO_API_KEY?.trim() ||
+      (process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()),
+  );
+  const phoneOtp = Boolean(
+    process.env.TWILIO_ACCOUNT_SID?.trim() &&
+      process.env.TWILIO_AUTH_TOKEN?.trim() &&
+      process.env.TWILIO_FROM_NUMBER?.trim(),
+  );
+  return { emailOtp, phoneOtp };
+}
+
 interface ChallengePayload {
   challengeId: string;
   channel: OtpChannel;

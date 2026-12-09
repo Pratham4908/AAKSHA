@@ -144,6 +144,17 @@ test('Email OTP and Mobile OTP reject unconfigured live delivery with 503 and ve
   const srv = await startTestServer();
   const capturedCodes = new Map<string, string>();
   try {
+    const methodsRes = await fetch(`${srv.baseUrl}/api/auth/methods`);
+    assert.equal(methodsRes.status, 200);
+    const methods = (await methodsRes.json()) as {
+      password: boolean;
+      emailOtp: boolean;
+      phoneOtp: boolean;
+    };
+    assert.equal(methods.password, true);
+    assert.equal(typeof methods.emailOtp, 'boolean');
+    assert.equal(typeof methods.phoneOtp, 'boolean');
+
     // Without live delivery credentials configured, /otp/send returns 503 and never leaks OTP codes
     setOtpTestTransportForTests(null);
     const emailUnconfigured = `unconfigured-${Date.now()}@example.com`;

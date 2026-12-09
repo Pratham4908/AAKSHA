@@ -65,7 +65,17 @@ export function getAuthSessionSecret(): string {
     cachedLocalAuthSecret = generated;
     return generated;
   } catch {
-    cachedLocalAuthSecret = crypto.randomBytes(32).toString('hex');
+    const serverSeed = [
+      parsed.GEMINI_API_KEY.trim(),
+      parsed.OPENAI_API_KEY.trim(),
+      parsed.FIREBASE_PROJECT_ID.trim(),
+      parsed.GOOGLE_MAPS_SERVER_KEY.trim(),
+    ]
+      .filter(Boolean)
+      .join('|');
+    cachedLocalAuthSecret = serverSeed
+      ? crypto.createHash('sha256').update(`aaksha-session-key:${serverSeed}`).digest('hex')
+      : crypto.randomBytes(32).toString('hex');
     return cachedLocalAuthSecret;
   }
 }

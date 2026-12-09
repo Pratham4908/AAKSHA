@@ -13,6 +13,7 @@ import {
 } from '../services/localAuthService.js';
 import {
   OtpDeliveryUnavailableError,
+  getOtpDeliveryCapabilities,
   issueOtpChallenge,
   verifyOtpChallenge,
 } from '../services/otpService.js';
@@ -90,6 +91,15 @@ const renameSchema = z.object({
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(6).max(128),
   newPassword: z.string().min(6).max(128),
+});
+
+authRouter.get('/methods', (_req, res) => {
+  const otp = getOtpDeliveryCapabilities();
+  res.json({
+    password: true,
+    emailOtp: otp.emailOtp,
+    phoneOtp: otp.phoneOtp,
+  });
 });
 
 authRouter.post('/otp/send', async (req, res) => {

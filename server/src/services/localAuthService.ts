@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env, getAuthSessionSecret } from '../config/env.js';
@@ -25,8 +26,15 @@ interface StoredStudioAccount {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STORE_DIR = path.resolve(__dirname, '../../../.aaksha-local');
-const STORE_FILE = path.join(STORE_DIR, 'studio-users.json');
+const PRIMARY_STORE_DIR = path.resolve(__dirname, '../../../.aaksha-local');
+const FALLBACK_STORE_DIR = path.join(os.tmpdir(), 'aaksha-local');
+
+function getReadableStoreFiles(): string[] {
+  return [
+    path.join(PRIMARY_STORE_DIR, 'studio-users.json'),
+    path.join(FALLBACK_STORE_DIR, 'studio-users.json'),
+  ];
+}
 
 const memoryUsers = new Map<string, StoredStudioAccount>();
 let hydratedFromDisk = false;
@@ -38,30 +46,34 @@ function normalizeEmail(email: string): string {
 function hydrateUsers(): void {
   if (hydratedFromDisk) return;
   hydratedFromDisk = true;
-  try {
-    if (!fs.existsSync(STORE_FILE)) return;
-    const raw = fs.readFileSync(STORE_FILE, 'utf8');
-    const list = JSON.parse(raw) as StoredStudioAccount[];
-    if (Array.isArray(list)) {
-      for (const acc of list) {
-        if (acc?.uid && (acc?.email || acc?.phoneNumber)) {
-          memoryUsers.set(acc.uid, acc);
+  for (const file of getReadableStoreFiles()) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      const raw = fs.readFileSync(file, 'utf8');
+      const list = JSON.parse(raw) as StoredStudioAccount[];
+      if (Array.isArray(list)) {
+        for (const acc of list) {
+          if (acc?.uid && (acc?.email || acc?.phoneNumber)) {
+            memoryUsers.set(acc.uid, acc);
+          }
         }
       }
+    } catch {
+      // Non-fatal on read-only or fresh environments
     }
-  } catch {
-    // Non-fatal on read-only or fresh environments
   }
 }
 
 function persistUsers(): void {
-  try {
-    fs.mkdirSync(STORE_DIR, { recursive: true });
-    fs.writeFileSync(STORE_FILE, JSON.stringify(Array.from(memoryUsers.values()), null, 2), {
-      mode: 0o600,
-    });
-  } catch {
-    // Read-only serverless filesystem stays in memory gracefully
+  const payload = JSON.stringify(Array.from(memoryUsers.values()), null, 2);
+  for (const dir of [PRIMARY_STORE_DIR, FALLBACK_STORE_DIR]) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'studio-users.json'), payload, { mode: 0o600 });
+      return;
+    } catch {
+      // Try writable fallback directory (e.g., os.tmpdir on serverless)
+    }
   }
 }
 
