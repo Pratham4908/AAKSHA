@@ -135,6 +135,46 @@ test('Server-only auth sets HttpOnly session cookies, rejects unregistered/forge
       headers: { Cookie: loginCookie.cookiePair },
     });
     assert.equal(delRes.status, 200);
+
+    // Register + login using Mobile Number (+country code) & password
+    const mobileTarget = `+9199${String(Date.now()).slice(-8)}`;
+    const mobRegRes = await fetch(`${srv.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Kavya Mobile', identifier: mobileTarget, password: 'mobile-password-1' }),
+    });
+    assert.equal(mobRegRes.status, 201);
+    const mobCookie = extractSessionCookie(mobRegRes);
+    assert.ok(mobCookie.cookiePair);
+
+    const mobMeRes = await fetch(`${srv.baseUrl}/api/auth/me`, {
+      headers: { Cookie: mobCookie.cookiePair },
+    });
+    assert.equal(mobMeRes.status, 200);
+    const mobMe = (await mobMeRes.json()) as { user: { phoneNumber: string; displayName: string } };
+    assert.equal(mobMe.user.phoneNumber, mobileTarget);
+    assert.equal(mobMe.user.displayName, 'Kavya Mobile');
+
+    const mobBadLogin = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: mobileTarget, password: 'wrong-password' }),
+    });
+    assert.equal(mobBadLogin.status, 401);
+
+    const mobLoginRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: mobileTarget, password: 'mobile-password-1' }),
+    });
+    assert.equal(mobLoginRes.status, 200);
+    const mobLoginCookie = extractSessionCookie(mobLoginRes);
+    assert.ok(mobLoginCookie.cookiePair);
+
+    await fetch(`${srv.baseUrl}/api/auth/account`, {
+      method: 'DELETE',
+      headers: { Cookie: mobLoginCookie.cookiePair },
+    });
   } finally {
     await srv.close();
   }

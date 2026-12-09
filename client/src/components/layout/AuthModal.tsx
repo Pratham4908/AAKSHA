@@ -315,15 +315,15 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                     )}
 
                     <div>
-                      <label className="mb-1 block text-xs theme-text-muted">Email</label>
+                      <label className="mb-1 block text-xs theme-text-muted">Email or Mobile Number</label>
                       <div className="relative">
                         <Mail className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
                         <input
-                          type="email"
+                          type="text"
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@example.com"
+                          placeholder="you@example.com or +919876543210"
                           className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
                         />
                       </div>

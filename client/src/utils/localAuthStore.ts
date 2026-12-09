@@ -50,12 +50,17 @@ export async function studioFetchCurrentSession(): Promise<StudioUser | null> {
   }
 }
 
-export async function studioSignUp(name: string, email: string, password: string): Promise<StudioUser> {
+export async function studioSignUp(name: string, identifier: string, password: string): Promise<StudioUser> {
+  const clean = identifier.trim();
   const res = await fetch('/api/auth/register', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password }),
+    body: JSON.stringify({
+      name: name.trim(),
+      identifier: clean.includes('@') ? clean.toLowerCase() : clean,
+      password,
+    }),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; user?: StudioUser };
   if (!res.ok || !data.user) {
@@ -64,12 +69,16 @@ export async function studioSignUp(name: string, email: string, password: string
   return { ...data.user, provider: 'local_studio' };
 }
 
-export async function studioSignIn(email: string, password: string): Promise<StudioUser> {
+export async function studioSignIn(identifier: string, password: string): Promise<StudioUser> {
+  const clean = identifier.trim();
   const res = await fetch('/api/auth/login', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+    body: JSON.stringify({
+      identifier: clean.includes('@') ? clean.toLowerCase() : clean,
+      password,
+    }),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; user?: StudioUser };
   if (!res.ok || !data.user) {

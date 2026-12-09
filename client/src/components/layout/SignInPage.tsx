@@ -71,6 +71,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
   });
   const [authMethod, setAuthMethod] = useState<SignInMethodTab>('password');
   const [passwordSubMode, setPasswordSubMode] = useState<'login' | 'signup'>('login');
+  const [pwIdType, setPwIdType] = useState<'email' | 'phone'>('email');
 
   // Password auth fields
   const [name, setName] = useState('');
@@ -186,13 +187,14 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
     e.preventDefault();
     setError('');
     setBusy(true);
+    const identifier = pwIdType === 'phone' ? buildPhoneTarget() : email.trim();
     try {
       if (passwordSubMode === 'login') {
-        await signInWithEmail(email, password);
+        await signInWithEmail(identifier, password);
         showToast('Signed in to your private AAKSHA studio.', 'success');
         onNavigate('/dashboard');
       } else {
-        await signUpWithEmail(name, email, password);
+        await signUpWithEmail(name, identifier, password);
         showToast('Account created! Sessions stay isolated to your account.', 'success');
         onNavigate('/dashboard');
       }
@@ -283,7 +285,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
   ];
 
   const methodLabels = [
-    'Email & Password',
+    'Email · Mobile Number',
     ...(authMethods.emailOtp ? ['Email OTP'] : []),
     ...(authMethods.phoneOtp ? ['Mobile OTP'] : []),
     ...(firebaseEnabled ? ['Google'] : []),
@@ -739,30 +741,69 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                     exit={effectiveReducedMotion ? undefined : { opacity: 0, y: -6 }}
                     transition={{ duration: 0.18 }}
                   >
-                    <div className="flex gap-1 rounded-xl theme-bg-subtle p-1 text-xs mb-4">
-                      {passwordTabs.map((tab) => {
-                        const active = passwordSubMode === tab;
-                        return (
-                          <button
-                            key={tab}
-                            type="button"
-                            onClick={() => {
-                              setPasswordSubMode(tab);
-                              setError('');
-                            }}
-                            className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
-                              active
-                                ? 'theme-pill-accent font-semibold'
-                                : 'theme-text-muted hover:theme-text-primary'
-                            }`}
-                          >
-                            {tab === 'login' ? 'Sign In' : tab === 'signup' ? 'Create Account' : 'Forgot Password'}
-                          </button>
-                        );
-                      })}
+                    <div className="space-y-3">
+                      <div className="flex gap-1 rounded-xl theme-bg-subtle p-1 text-xs">
+                        {passwordTabs.map((tab) => {
+                          const active = passwordSubMode === tab;
+                          return (
+                            <button
+                              key={tab}
+                              type="button"
+                              onClick={() => {
+                                setPasswordSubMode(tab);
+                                setError('');
+                              }}
+                              className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
+                                active
+                                  ? 'theme-pill-accent font-semibold'
+                                  : 'theme-text-muted hover:theme-text-primary'
+                              }`}
+                            >
+                              {tab === 'login' ? 'Sign In' : 'Create Account'}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        className="grid grid-cols-2 gap-1.5 rounded-xl theme-bg-subtle border theme-border p-1 text-xs"
+                        role="group"
+                        aria-label="Choose Email or Mobile Number"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPwIdType('email');
+                            setError('');
+                          }}
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition ${
+                            pwIdType === 'email'
+                              ? 'studio-gradient-cta text-white shadow-sm'
+                              : 'theme-text-muted hover:theme-text-primary'
+                          }`}
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                          Email
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPwIdType('phone');
+                            setError('');
+                          }}
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition ${
+                            pwIdType === 'phone'
+                              ? 'studio-gradient-cta text-white shadow-sm'
+                              : 'theme-text-muted hover:theme-text-primary'
+                          }`}
+                        >
+                          <Smartphone className="h-3.5 w-3.5" />
+                          Mobile Number
+                        </button>
+                      </div>
                     </div>
 
-                    <form onSubmit={handlePasswordSubmit} className="space-y-3">
+                    <form onSubmit={handlePasswordSubmit} className="mt-3.5 space-y-3">
                       {passwordSubMode === 'signup' && (
                         <div>
                           <label htmlFor="pw-name" className="mb-1 block text-xs theme-text-muted">
@@ -783,23 +824,57 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                         </div>
                       )}
 
-                      <div>
-                        <label htmlFor="pw-email" className="mb-1 block text-xs theme-text-muted">
-                          Email
-                        </label>
-                        <div className="relative">
-                          <Mail className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
-                          <input
-                            id="pw-email"
-                            type="email"
-                            required
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@example.com"
-                            className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
-                          />
+                      {pwIdType === 'email' ? (
+                        <div>
+                          <label htmlFor="pw-email" className="mb-1 block text-xs theme-text-muted">
+                            Email
+                          </label>
+                          <div className="relative">
+                            <Mail className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
+                            <input
+                              id="pw-email"
+                              type="email"
+                              required
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="you@example.com"
+                              className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
+                            />
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div>
+                          <label htmlFor="pw-phone-digits" className="mb-1 block text-xs theme-text-muted">
+                            Mobile Number (with Country Code)
+                          </label>
+                          <div className="flex gap-2">
+                            <select
+                              aria-label="Country calling code"
+                              value={countryCode}
+                              onChange={(e) => setCountryCode(e.target.value)}
+                              className="theme-input rounded-xl px-2.5 py-2 text-xs font-medium shrink-0"
+                            >
+                              {COUNTRY_CODES.map((c) => (
+                                <option key={c.code} value={c.code}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="relative flex-1">
+                              <Phone className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
+                              <input
+                                id="pw-phone-digits"
+                                type="tel"
+                                required
+                                value={phoneDigits}
+                                onChange={(e) => setPhoneDigits(e.target.value)}
+                                placeholder={countryCode === 'custom' ? '+919876543210' : '9876543210'}
+                                className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       <div>
                         <label htmlFor="pw-pass" className="mb-1 block text-xs theme-text-muted">
@@ -856,7 +931,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                 <div className="rounded-2xl theme-bg-subtle border theme-border p-3 text-[11px] theme-text-muted flex items-start gap-2">
                   <CloudOff className="h-4 w-4 shrink-0 mt-0.5 theme-text-accent" />
                   <span>
-                    Sign in with Email &amp; Password to keep a dedicated workspace per account, or explore immediately in Guest Mode.
+                    Sign in with Email or Mobile Number &amp; Password to keep an isolated workspace per account, or explore in Guest Mode.
                   </span>
                 </div>
               )}

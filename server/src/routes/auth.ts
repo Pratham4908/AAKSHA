@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { SESSION_COOKIE_NAME, type AuthenticatedRequest } from '../middleware/auth.js';
 import {
+  InvalidAuthIdentifierError,
   changeStudioUserPassword,
   deleteStudioUser,
   getStudioUserById,
@@ -69,16 +70,26 @@ const otpVerifySchema = z.object({
   displayName: z.string().trim().max(60).optional(),
 });
 
-const registerSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  email: z.string().trim().email().max(160),
-  password: z.string().min(6).max(128),
-});
+const registerSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    email: z.string().trim().max(160).optional(),
+    identifier: z.string().trim().max(160).optional(),
+    password: z.string().min(6).max(128),
+  })
+  .refine((d) => Boolean((d.identifier || d.email || '').trim()), {
+    message: 'Email address or mobile number is required.',
+  });
 
-const loginSchema = z.object({
-  email: z.string().trim().email().max(160),
-  password: z.string().min(6).max(128),
-});
+const loginSchema = z
+  .object({
+    email: z.string().trim().max(160).optional(),
+    identifier: z.string().trim().max(160).optional(),
+    password: z.string().min(6).max(128),
+  })
+  .refine((d) => Boolean((d.identifier || d.email || '').trim()), {
+    message: 'Email address or mobile number is required.',
+  });
 
 const firebaseAuthSchema = z.object({
   idToken: z.string().min(20).max(8192),
@@ -153,7 +164,9 @@ authRouter.post('/otp/verify', (req, res) => {
 authRouter.post('/register', (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Valid name, email, and 6+ char password required.' });
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Valid name, email or mobile number, and 6+ char password required.',
+    });
     return;
   }
 
@@ -162,6 +175,10 @@ authRouter.post('/register', (req, res) => {
     setSessionCookie(req, res, session.token);
     res.status(201).json({ user: session.user });
   } catch (err) {
+    if (err instanceof InvalidAuthIdentifierError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
     res.status(409).json({ error: err instanceof Error ? err.message : 'Unable to create account.' });
   }
 });
@@ -169,7 +186,7 @@ authRouter.post('/register', (req, res) => {
 authRouter.post('/login', (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Valid email and password required.' });
+    res.status(400).json({ error: 'Valid email or mobile number and password required.' });
     return;
   }
 
@@ -178,6 +195,10 @@ authRouter.post('/login', (req, res) => {
     setSessionCookie(req, res, session.token);
     res.json({ user: session.user });
   } catch (err) {
+    if (err instanceof InvalidAuthIdentifierError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
     res.status(401).json({ error: err instanceof Error ? err.message : 'Invalid credentials.' });
   }
 });

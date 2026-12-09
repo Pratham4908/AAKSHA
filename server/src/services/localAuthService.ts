@@ -43,6 +43,38 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+const AUTH_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const AUTH_PHONE_RE = /^\+[1-9]\d{7,14}$/;
+
+export class InvalidAuthIdentifierError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidAuthIdentifierError';
+  }
+}
+
+export function parseAuthIdentifier(raw: string): { kind: 'email' | 'phone'; value: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new InvalidAuthIdentifierError('Please enter your email address or mobile number.');
+  }
+  if (trimmed.includes('@')) {
+    const lower = trimmed.toLowerCase();
+    if (!AUTH_EMAIL_RE.test(lower)) {
+      throw new InvalidAuthIdentifierError('Please enter a valid email address.');
+    }
+    return { kind: 'email', value: lower };
+  }
+  const compact = trimmed.replace(/[\s\-().]/g, '');
+  const withPlus = compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
+  if (!AUTH_PHONE_RE.test(withPlus)) {
+    throw new InvalidAuthIdentifierError(
+      'Enter a valid email address or mobile number with country code (e.g., +919876543210).',
+    );
+  }
+  return { kind: 'phone', value: withPlus };
+}
+
 function hydrateUsers(): void {
   if (hydratedFromDisk) return;
   hydratedFromDisk = true;
@@ -180,26 +212,42 @@ export function verifyStudioJwt(token: string): StudioAuthPublicUser | null {
 
 export function registerStudioUser(params: {
   name: string;
-  email: string;
+  email?: string;
+  identifier?: string;
   password: string;
 }): { user: StudioAuthPublicUser; token: string } {
   hydrateUsers();
-  const normalized = normalizeEmail(params.email);
+  const rawIdentifier = (params.identifier ?? params.email ?? '').trim();
+  const parsed = parseAuthIdentifier(rawIdentifier);
+
   for (const existing of memoryUsers.values()) {
-    if (existing.email === normalized) {
-      throw new Error('An account with this email already exists. Try signing in instead.');
+    if (
+      (parsed.kind === 'email' && existing.email === parsed.value) ||
+      (parsed.kind === 'phone' && existing.phoneNumber === parsed.value)
+    ) {
+      throw new Error(
+        parsed.kind === 'email'
+          ? 'An account with this email already exists. Try signing in instead.'
+          : 'An account with this mobile number already exists. Try signing in instead.',
+      );
     }
   }
 
   const saltHex = crypto.randomBytes(16).toString('hex');
   const hashHex = hashPassword(params.password, saltHex);
-  const uid = `studio-${crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 16)}`;
+  const uidSource = parsed.kind === 'email' ? parsed.value : `phone:${parsed.value}`;
+  const uid = `studio-${crypto.createHash('sha256').update(uidSource).digest('hex').slice(0, 16)}`;
+  const fallbackName =
+    parsed.kind === 'email' ? parsed.value.split('@')[0] : `Photographer ${parsed.value.slice(-4)}`;
+
   const account: StoredStudioAccount = {
     uid,
-    email: normalized,
-    displayName: params.name.trim() || normalized.split('@')[0],
+    email: parsed.kind === 'email' ? parsed.value : null,
+    phoneNumber: parsed.kind === 'phone' ? parsed.value : null,
+    displayName: params.name.trim() || fallbackName,
     saltHex,
     hashHex,
+    verifiedVia: 'password',
     createdAt: Date.now(),
   };
 
@@ -211,15 +259,21 @@ export function registerStudioUser(params: {
 }
 
 export function loginStudioUser(params: {
-  email: string;
+  email?: string;
+  identifier?: string;
   password: string;
 }): { user: StudioAuthPublicUser; token: string } {
   hydrateUsers();
-  const normalized = normalizeEmail(params.email);
+  const rawIdentifier = (params.identifier ?? params.email ?? '').trim();
+  const parsed = parseAuthIdentifier(rawIdentifier);
+
   for (const acc of memoryUsers.values()) {
-    if (acc.email === normalized) {
+    const matched =
+      (parsed.kind === 'email' && acc.email === parsed.value) ||
+      (parsed.kind === 'phone' && acc.phoneNumber === parsed.value);
+    if (matched) {
       if (!acc.hashHex || !acc.saltHex) {
-        throw new Error('This account uses Email/Mobile OTP login. Sign in via OTP instead.');
+        throw new Error('This account uses OTP or Google sign-in and does not have a password.');
       }
       if (!verifyPassword(params.password, acc.saltHex, acc.hashHex)) {
         throw new Error('Incorrect password. Please try again.');
@@ -228,7 +282,11 @@ export function loginStudioUser(params: {
       return { user: pub, token: signStudioJwt(pub) };
     }
   }
-  throw new Error('No studio account found for that email.');
+  throw new Error(
+    parsed.kind === 'email'
+      ? 'No studio account found for that email.'
+      : 'No studio account found for that mobile number.',
+  );
 }
 
 /**
@@ -393,6 +451,7 @@ export async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
     exp?: number;
     iat?: number;
     email?: string;
+    phone_number?: string;
     name?: string;
   };
 
@@ -440,9 +499,13 @@ export async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
 
   hydrateUsers();
   const normalizedEmail = payload.email ? normalizeEmail(payload.email) : null;
-  if (normalizedEmail) {
+  const phoneNumber = payload.phone_number?.trim() || null;
+  if (normalizedEmail || phoneNumber) {
     for (const acc of memoryUsers.values()) {
-      if (acc.email === normalizedEmail) {
+      if (
+        (normalizedEmail && acc.email === normalizedEmail) ||
+        (phoneNumber && acc.phoneNumber === phoneNumber)
+      ) {
         if (payload.name?.trim() && !acc.displayName) {
           acc.displayName = payload.name.trim();
         }
@@ -454,17 +517,23 @@ export async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
     }
   }
 
-  const uid = `studio-${crypto.createHash('sha256').update(`google:${payload.sub}`).digest('hex').slice(0, 16)}`;
+  const uidKey = phoneNumber ? `phone:${phoneNumber}` : `google:${payload.sub}`;
+  const uid = `studio-${crypto.createHash('sha256').update(uidKey).digest('hex').slice(0, 16)}`;
   const existingByUid = memoryUsers.get(uid);
   const account: StoredStudioAccount = existingByUid || {
     uid,
     email: normalizedEmail,
-    phoneNumber: null,
+    phoneNumber,
     displayName:
-      payload.name?.trim() || (normalizedEmail ? normalizedEmail.split('@')[0] : 'Studio Photographer'),
+      payload.name?.trim() ||
+      (normalizedEmail
+        ? normalizedEmail.split('@')[0]
+        : phoneNumber
+          ? `Photographer ${phoneNumber.slice(-4)}`
+          : 'Studio Photographer'),
     saltHex: '',
     hashHex: '',
-    verifiedVia: 'google',
+    verifiedVia: phoneNumber ? 'phone_otp' : 'google',
     createdAt: Date.now(),
   };
 
