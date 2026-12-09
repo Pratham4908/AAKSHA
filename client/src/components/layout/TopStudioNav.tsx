@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogIn,
   Menu,
+  Moon,
   Palette,
   ScanSearch,
   SlidersHorizontal,
@@ -50,9 +51,19 @@ const MORE_TOOLS: Array<{ route: AppRoute; label: string; desc: string; icon: ty
 
 export function TopStudioNav({ currentRoute, onNavigate, onOpenHelp }: TopStudioNavProps) {
   const { user, localProfileName } = useAuth();
-  const { effectiveReducedMotion } = useTheme();
+  const { activeTheme, selectedTheme, setTheme, effectiveReducedMotion } = useTheme();
   const [moreOpen, setMoreOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const cycleQuickTheme = () => {
+    if (selectedTheme === 'system') {
+      void setTheme(activeTheme.mode === 'light' ? 'midnight-dark' : 'ivory-cream');
+    } else if (activeTheme.mode === 'light') {
+      void setTheme('midnight-dark');
+    } else {
+      void setTheme('system');
+    }
+  };
 
   const handleLinkClick = (e: React.MouseEvent, route: AppRoute) => {
     e.preventDefault();
@@ -176,8 +187,29 @@ export function TopStudioNav({ currentRoute, onNavigate, onOpenHelp }: TopStudio
           </div>
         </nav>
 
-        {/* Right Actions: Help, Sign In, Launch Studio */}
+        {/* Right Actions: Theme Switch, Help, Sign In, Launch Studio */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={cycleQuickTheme}
+            aria-label={`Switch theme appearance (currently ${selectedTheme === 'system' ? `System · ${activeTheme.mode}` : activeTheme.name})`}
+            title={
+              selectedTheme === 'system'
+                ? `System Default (${activeTheme.mode}) — click to switch`
+                : `${activeTheme.name} — click to switch`
+            }
+            className="theme-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium"
+          >
+            {activeTheme.mode === 'dark' ? (
+              <Moon className="h-3.5 w-3.5 theme-text-accent" />
+            ) : (
+              <Sun className="h-3.5 w-3.5 theme-text-accent" />
+            )}
+            <span className="hidden xl:inline">
+              {selectedTheme === 'system' ? 'Auto' : activeTheme.mode === 'dark' ? 'Dark' : 'Light'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenHelp}

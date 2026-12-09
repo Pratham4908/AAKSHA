@@ -27,9 +27,9 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 function readInitialTheme(): ThemeId {
   try {
     const val = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
-    return val || 'midnight-dark';
+    return val || 'system';
   } catch {
-    return 'midnight-dark';
+    return 'system';
   }
 }
 
@@ -49,7 +49,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [reducedMotion, setReducedMotionState] = useState<boolean>(readInitialReducedMotion);
 
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
+    if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveConcreteTheme, THEMES } from '../config/themes';
+import { DEFAULT_USER_PREFERENCES } from '../types';
 
 describe('AAKSHA Theme System', () => {
   it('provides exactly 5 light themes and 4 dark themes', () => {
@@ -18,6 +19,12 @@ describe('AAKSHA Theme System', () => {
       'mocha-dark',
       'forest-dark',
     ]);
+  });
+
+  it('defaults user preferences to system theme (light daylight fallback)', () => {
+    expect(DEFAULT_USER_PREFERENCES.theme).toBe('system');
+    expect(resolveConcreteTheme('system', false).mode).toBe('light');
+    expect(resolveConcreteTheme('system', true).mode).toBe('dark');
   });
 
   it('resolves system theme dynamically based on OS preference', () => {

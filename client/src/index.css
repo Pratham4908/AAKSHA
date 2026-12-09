@@ -7,29 +7,29 @@
 }
 
 :root {
-  --bg-app: #0B0F1A;
-  --bg-radial-a: rgba(245, 158, 11, 0.11);
-  --bg-radial-b: rgba(56, 189, 248, 0.07);
-  --bg-sidebar: #0E1321;
-  --bg-surface: rgba(21, 27, 43, 0.86);
-  --bg-surface-elevated: #1A2236;
-  --bg-subtle: rgba(255, 255, 255, 0.05);
-  --bg-input: rgba(10, 14, 24, 0.72);
-  --text-primary: #F3F5FA;
-  --text-secondary: #CBD5E1;
-  --text-muted: #8B96AC;
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --accent: #F59E0B;
-  --accent-hover: #FBBF24;
-  --accent-fg: #0B0F1A;
-  --accent-soft: rgba(245, 158, 11, 0.15);
-  --accent-border: rgba(245, 158, 11, 0.35);
-  --success: #34D399;
-  --success-soft: rgba(52, 211, 153, 0.14);
-  --danger: #FB7185;
-  --danger-soft: rgba(251, 113, 133, 0.14);
-  --card-shadow: 0 22px 48px -22px rgba(0, 0, 0, 0.85);
+  --bg-app: #FAF7F0;
+  --bg-radial-a: rgba(217, 119, 6, 0.10);
+  --bg-radial-b: rgba(15, 118, 110, 0.06);
+  --bg-sidebar: #F4EFE4;
+  --bg-surface: rgba(255, 255, 255, 0.90);
+  --bg-surface-elevated: #FFFFFF;
+  --bg-subtle: rgba(28, 24, 19, 0.045);
+  --bg-input: #F5F0E6;
+  --text-primary: #1D1813;
+  --text-secondary: #4B4237;
+  --text-muted: #786D60;
+  --border-subtle: rgba(28, 24, 19, 0.10);
+  --border-strong: rgba(28, 24, 19, 0.20);
+  --accent: #B45309;
+  --accent-hover: #92400E;
+  --accent-fg: #FFFFFF;
+  --accent-soft: rgba(217, 119, 6, 0.12);
+  --accent-border: rgba(180, 83, 9, 0.30);
+  --success: #047857;
+  --success-soft: rgba(5, 150, 105, 0.12);
+  --danger: #BE123C;
+  --danger-soft: rgba(225, 29, 72, 0.10);
+  --card-shadow: 0 14px 36px -18px rgba(72, 52, 24, 0.18);
 }
 
 html {
@@ -95,7 +95,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 
 .studio-gradient-cta {
-  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 38%, #f59e0b 75%, #14b8a6 100%);
+  background: linear-gradient(135deg, #c2410c 0%, #b45309 48%, #0f766e 100%);
   color: #ffffff;
   font-weight: 600;
   transition: filter 180ms ease, transform 140ms ease, box-shadow 200ms ease;
@@ -103,7 +103,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 .studio-gradient-cta:hover:not(:disabled) {
   filter: brightness(1.08);
-  box-shadow: 0 10px 28px -10px rgba(139, 92, 246, 0.55);
+  box-shadow: 0 10px 28px -10px rgba(180, 83, 9, 0.45);
 }
 
 .studio-gradient-cta:active:not(:disabled) {

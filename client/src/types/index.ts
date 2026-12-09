@@ -36,7 +36,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showPoseGhost: true,
   saveLocalThumbnails: true,
   syncHistoryToCloud: true,
-  theme: 'midnight-dark',
+  theme: 'system',
   reducedMotion: false,
   onboardingCompleted: false,
 };

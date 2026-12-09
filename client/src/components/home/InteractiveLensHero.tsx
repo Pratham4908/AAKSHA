@@ -175,35 +175,35 @@ export function InteractiveLensHero({ onNavigate }: InteractiveLensHeroProps) {
           className="group relative flex h-52 w-52 items-center justify-center rounded-full focus-visible:outline-none"
         >
           <div
-            className="pointer-events-none absolute inset-1 rounded-full opacity-75 blur-xl"
+            className="pointer-events-none absolute inset-1 rounded-full opacity-70 blur-xl"
             style={{
               background:
-                'conic-gradient(from 120deg, rgba(244,114,182,0.22), rgba(167,139,250,0.26), rgba(45,212,191,0.22), rgba(245,158,11,0.14), rgba(244,114,182,0.22))',
+                'conic-gradient(from 120deg, rgba(217,119,6,0.24), rgba(15,118,110,0.24), rgba(56,189,248,0.20), rgba(194,65,12,0.18), rgba(217,119,6,0.24))',
             }}
             aria-hidden="true"
           />
 
           <svg
             viewBox="0 0 240 240"
-            className="relative h-48 w-48 drop-shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+            className="relative h-48 w-48 drop-shadow-[0_12px_28px_rgba(24,20,14,0.35)]"
             role="img"
             aria-label={`Interactive optical lens barrel at ${activePreset.stop}`}
           >
             <defs>
               <radialGradient id="aakshaLensGlass" cx="42%" cy="38%" r="62%">
-                <stop offset="0%" stopColor="#1e1b4b" stopOpacity="0.95" />
-                <stop offset="45%" stopColor="#0f172a" stopOpacity="0.98" />
-                <stop offset="85%" stopColor="#07080d" stopOpacity="1" />
-                <stop offset="100%" stopColor="#020306" stopOpacity="1" />
+                <stop offset="0%" stopColor="#1e293b" stopOpacity="0.96" />
+                <stop offset="48%" stopColor="#0f172a" stopOpacity="0.98" />
+                <stop offset="86%" stopColor="#090d16" stopOpacity="1" />
+                <stop offset="100%" stopColor="#05070c" stopOpacity="1" />
               </radialGradient>
               <linearGradient id="aakshaCoatingRing" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#f472b6" stopOpacity="0.7" />
-                <stop offset="50%" stopColor="#a78bfa" stopOpacity="0.65" />
-                <stop offset="100%" stopColor="#2dd4bf" stopOpacity="0.7" />
+                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.78" />
+                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.65" />
+                <stop offset="100%" stopColor="#14b8a6" stopOpacity="0.75" />
               </linearGradient>
             </defs>
 
-            <circle cx="120" cy="120" r="114" fill="#090b12" stroke="rgba(255,255,255,0.14)" strokeWidth="2" />
+            <circle cx="120" cy="120" r="114" fill="#12141a" stroke="rgba(255,255,255,0.16)" strokeWidth="2" />
             <circle cx="120" cy="120" r="102" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" strokeDasharray="3 3" />
             <circle cx="120" cy="120" r="92" fill="url(#aakshaLensGlass)" stroke="url(#aakshaCoatingRing)" strokeWidth="1.5" />
 
@@ -213,7 +213,7 @@ export function InteractiveLensHero({ onNavigate }: InteractiveLensHeroProps) {
                 cy="120"
                 r="85"
                 fill="none"
-                stroke="rgba(167,139,250,0.3)"
+                stroke="rgba(245,158,11,0.35)"
                 strokeWidth="1"
                 strokeDasharray="10 6"
               />
@@ -223,7 +223,7 @@ export function InteractiveLensHero({ onNavigate }: InteractiveLensHeroProps) {
                 cy="120"
                 r="85"
                 fill="none"
-                stroke="rgba(167,139,250,0.35)"
+                stroke="rgba(245,158,11,0.4)"
                 strokeWidth="1"
                 strokeDasharray="10 6"
                 animate={{ rotate: 360 }}
@@ -254,8 +254,8 @@ export function InteractiveLensHero({ onNavigate }: InteractiveLensHeroProps) {
               strokeWidth="1.5"
               className={staticMode ? '' : 'transition-all duration-300'}
             />
-            <circle cx="96" cy="94" r="10" fill="rgba(244, 114, 182, 0.12)" />
-            <circle cx="136" cy="138" r="6" fill="rgba(45, 212, 191, 0.14)" />
+            <circle cx="96" cy="94" r="10" fill="rgba(245, 158, 11, 0.14)" />
+            <circle cx="136" cy="138" r="6" fill="rgba(45, 212, 191, 0.16)" />
 
             <line x1="120" y1="108" x2="120" y2="114" stroke={focusLocked ? '#2dd4bf' : '#fbbf24'} strokeWidth="1.5" />
             <line x1="120" y1="126" x2="120" y2="132" stroke={focusLocked ? '#2dd4bf' : '#fbbf24'} strokeWidth="1.5" />
@@ -345,7 +345,7 @@ export function InteractiveLensHero({ onNavigate }: InteractiveLensHeroProps) {
 
         <div className="flex items-center justify-between gap-2 rounded-2xl theme-bg-subtle border theme-border px-3 py-2 text-[11px]">
           <span className="flex items-center gap-1.5 theme-text-secondary truncate">
-            <Crosshair className="h-3.5 w-3.5 shrink-0 text-teal-400" />
+            <Crosshair className="h-3.5 w-3.5 shrink-0 theme-text-accent" />
             {activePreset.bestFor}
           </span>
           <button

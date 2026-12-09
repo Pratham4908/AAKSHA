@@ -53,12 +53,12 @@ const CORE_PILLAR_CARDS: Array<{
 }> = [
   {
     title: 'Live Framing',
-    desc: 'On-device MediaPipe skeleton, headroom gauge, and horizon tilt cues updated smoothly inside your viewfinder.',
+    desc: 'On-device pose geometry, headroom gauge, and horizon tilt cues updated smoothly inside your viewfinder.',
     metric: 'On-Device CV',
     route: '/studio',
     cta: 'Open Camera Studio',
     icon: Crosshair,
-    accentColor: 'text-teal-400',
+    accentColor: 'text-teal-700 dark:text-teal-400',
   },
   {
     title: 'Optical Telemetry',
@@ -67,16 +67,16 @@ const CORE_PILLAR_CARDS: Array<{
     route: '/analysis',
     cta: 'Inspect in Analysis Lab',
     icon: Activity,
-    accentColor: 'text-amber-400',
+    accentColor: 'text-amber-700 dark:text-amber-400',
   },
   {
     title: 'AI Coaching',
-    desc: 'Explicit user-triggered Gemini vision feedback focused on lighting, posture, angle, and cleaner backgrounds.',
+    desc: 'Explicit user-triggered vision feedback focused on lighting, posture, angle, and cleaner backgrounds.',
     metric: 'Zero Appearance Judgment',
     route: '/analysis',
     cta: 'Try AI Critique',
     icon: Sparkles,
-    accentColor: 'text-pink-400',
+    accentColor: 'text-orange-700 dark:text-orange-400',
   },
   {
     title: 'Composition Guidance',
@@ -85,7 +85,7 @@ const CORE_PILLAR_CARDS: Array<{
     route: '/poses',
     cta: 'Browse Pose Library',
     icon: Grid3X3,
-    accentColor: 'text-violet-400',
+    accentColor: 'text-emerald-700 dark:text-emerald-400',
   },
 ];
 
@@ -223,14 +223,14 @@ export function HomeStudio({
 
             <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl theme-text-primary leading-[1.1]">
               See Your Style.{' '}
-              <span className="bg-gradient-to-r from-pink-400 via-violet-400 to-teal-300 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-amber-700 via-orange-600 to-teal-700 dark:from-amber-300 dark:via-orange-300 dark:to-teal-300 bg-clip-text text-transparent">
                 Capture Your Story.
               </span>
             </h1>
 
             <p className="max-w-2xl text-sm leading-relaxed sm:text-base theme-text-secondary">
-              An intelligent darkroom and viewfinder companion for natural posing, balanced lighting, horizon control,
-              non-destructive tonal editing, and honest frame analysis — tailored for{' '}
+              Your calm daylight-to-golden-hour photography companion for natural posing, balanced lighting, horizon
+              control, non-destructive color grading, and honest frame analysis — tuned for{' '}
               <span className="font-semibold theme-text-primary capitalize">{preferences.experienceLevel}</span>{' '}
               photographers.
             </p>
@@ -240,7 +240,7 @@ export function HomeStudio({
               <button
                 type="button"
                 onClick={() => onNavigate('/studio')}
-                className="studio-gradient-cta inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold shadow-lg shadow-pink-500/15"
+                className="studio-gradient-cta inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold shadow-lg shadow-amber-700/15"
               >
                 <Camera className="h-4 w-4" />
                 Start Photography
