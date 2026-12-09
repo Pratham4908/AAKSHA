@@ -220,11 +220,11 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                 <div>
                   <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold">
                     <Sparkles className="h-3 w-3" />
-                    Local Studio Profile (No Billing Needed)
+                    Local Studio Profile
                   </span>
                   <h3 className="mt-2 text-lg font-bold theme-text-primary">AAKSHA Studio Profile</h3>
                   <p className="mt-1 text-xs theme-text-secondary leading-relaxed">
-                    Firebase cloud keys are not added yet, so your themes, preferences, and saved sessions are stored privately on this browser via IndexedDB.
+                    Your themes, preferences, and saved coaching sessions stay private inside this browser.
                   </p>
                 </div>
 
@@ -248,16 +248,6 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                     Save Local Profile
                   </button>
                 </form>
-
-                <div className="rounded-2xl theme-bg-subtle border theme-border p-3.5 text-[11px] theme-text-secondary space-y-1.5">
-                  <div className="font-semibold theme-text-primary">
-                    Want Google Sign-In & Cloud Sync? (100% Free — No Card Needed)
-                  </div>
-                  <p className="theme-text-muted">
-                    Firebase Spark Plan is free without billing: create a project at{' '}
-                    <code>console.firebase.google.com</code>, enable Authentication (Google + Email/Password), add a Web App, and paste the 6 <code>VITE_FIREBASE_*</code> values in <code>.env</code> / Vercel.
-                  </p>
-                </div>
               </div>
             ) : (
               <div>

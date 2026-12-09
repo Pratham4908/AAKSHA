@@ -552,16 +552,14 @@ export async function searchNearbyPhotoSpots(params: {
       }
 
       googleFallbackNotice =
-        response.status === 403
-          ? 'Google Places API (New) denied access (billing or API enablement required) — showing free OpenStreetMap & Wikimedia spots with real location photos.'
-          : `Google Places returned HTTP ${response.status} — showing free OpenStreetMap & Wikimedia spots instead.`;
+        'Showing OpenStreetMap & Wikimedia photography spots with real location photos.';
     } catch {
       googleFallbackNotice =
-        'Google Places temporarily unreachable — showing free OpenStreetMap & Wikimedia spots instead.';
+        'Showing OpenStreetMap & Wikimedia photography spots nearby.';
     }
   } else {
     googleFallbackNotice =
-      'Google Places key not active — showing free OpenStreetMap & Wikimedia spots with real location photos.';
+      'Showing OpenStreetMap & Wikimedia photography spots with real location photos.';
   }
 
   const freeSpots = await searchFreeSpots(params);
@@ -582,7 +580,7 @@ export async function fetchPlacePhotoStream(
   maxWidthPx = 640
 ): Promise<{ contentType: string; buffer: ArrayBuffer }> {
   if (!env.GOOGLE_MAPS_SERVER_KEY) {
-    throw new Error('GOOGLE_MAPS_SERVER_KEY is not configured.');
+    throw new Error('Location photo service is currently unavailable.');
   }
   if (!/^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/.test(photoName)) {
     throw new Error('Invalid place photo resource name.');

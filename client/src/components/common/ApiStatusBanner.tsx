@@ -38,13 +38,13 @@ export function ApiStatusBanner({ status, mapsConfigured }: ApiStatusBannerProps
               geminiReady ? 'theme-pill-success' : 'theme-pill-accent'
             }`}
           >
-            {geminiReady ? `Gemini (${status?.gemini.model})` : 'AI Coach (Local Fallback Active)'}
+            {geminiReady ? 'AI Coaching Ready' : 'Local Coaching Ready'}
           </span>
           <span className="theme-pill-success rounded-full px-2.5 py-0.5 text-[11px] font-medium">
-            {placesReady ? 'Spot Finder (Maps + Free OSM)' : 'Spot Finder (Free OSM + Wikimedia)'}
+            {placesReady ? 'Spot Finder Ready' : 'Spot Finder (Open Maps)'}
           </span>
           <span className="theme-pill-success rounded-full px-2.5 py-0.5 text-[11px] font-medium">
-            {isFirebaseConfigured ? 'Firebase Auth Ready' : 'Studio Auth Active (Email + JWT)'}
+            {isFirebaseConfigured ? 'Cloud Account Sync Ready' : 'Studio Account & OTP Ready'}
           </span>
         </div>
         {expanded ? (
@@ -71,12 +71,12 @@ export function ApiStatusBanner({ status, mapsConfigured }: ApiStatusBannerProps
                   ) : (
                     <AlertTriangle className="h-3.5 w-3.5 theme-text-accent" />
                   )}
-                  Gemini Multimodal Coach
+                  AI Photo Coaching
                 </div>
                 <p className="mt-1 theme-text-muted">
                   {geminiReady
-                    ? `Connected on server (${status?.gemini.model}). ${status?.gemini.billingNote}`
-                    : 'Add GEMINI_API_KEY in root .env to enable cloud AI photo analysis, comparisons, and custom AI pose coaching. Live CV & Golden Hour work without it.'}
+                    ? 'Cloud vision coaching is ready when you tap Analyze or Ask AI Coach. Live viewfinder guidance remains 100% on-device.'
+                    : 'On-device framing, lighting telemetry, and Golden Hour planning are active.'}
                 </p>
               </div>
               <div className="rounded-xl theme-bg-subtle p-3">
@@ -86,10 +86,10 @@ export function ApiStatusBanner({ status, mapsConfigured }: ApiStatusBannerProps
                   ) : (
                     <Info className="h-3.5 w-3.5 theme-text-accent" />
                   )}
-                  Google Maps & Places + Firebase
+                  Spot Finder &amp; Studio Accounts
                 </div>
                 <p className="mt-1 theme-text-muted">
-                  Spot Finder works free via OpenStreetMap + Overpass automatically; add Maps/Places keys (in root .env or Vercel Env) for Google Place photos, and VITE_FIREBASE_* (free Spark Plan) for cloud login.
+                  Interactive maps combine location photo previews with nearby scenic landmarks. Your sessions stay private in local storage unless synced to your signed-in account.
                 </p>
               </div>
             </div>

@@ -817,12 +817,12 @@ export function LiveCameraCoach({
                   </div>
 
                   {cameraError && (
-                    <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-left text-[11px] text-rose-200 space-y-1">
+                    <div className="theme-pill-danger rounded-2xl p-3 text-left text-[11px] space-y-1">
                       <div className="font-semibold flex items-center gap-1.5">
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                         {cameraError}
                       </div>
-                      <p className="text-rose-200/85">
+                      <p className="theme-text-secondary">
                         Fix: Click the camera lock icon in your browser address bar to Allow Camera, verify another app isn&apos;t holding the webcam, or upload an image directly below.
                       </p>
                     </div>
@@ -896,7 +896,7 @@ export function LiveCameraCoach({
               </div>
 
               {focusPoint && (
-                <span className="inline-flex items-center gap-1 rounded-xl bg-teal-500/15 border border-teal-400/30 px-2.5 py-1.5 text-[11px] font-mono text-teal-200">
+                <span className="theme-pill-success inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono">
                   <Crosshair className="h-3 w-3" />
                   {focusPoint.modeLabel}
                 </span>
@@ -1024,7 +1024,7 @@ export function LiveCameraCoach({
                 </div>
                 <div className="rounded-lg theme-bg-subtle border theme-border px-2 py-1">
                   <span className="theme-text-muted block">Hi Clip</span>
-                  <span className={`font-mono font-bold ${lighting.clippedHighlightsPct > 7 ? 'text-rose-400' : 'text-teal-300'}`}>
+                  <span className={`font-mono font-bold ${lighting.clippedHighlightsPct > 7 ? 'theme-text-danger' : 'theme-text-success'}`}>
                     {lighting.clippedHighlightsPct}%
                   </span>
                 </div>
@@ -1140,7 +1140,7 @@ export function LiveCameraCoach({
                       </div>
                     ))}
                     {activePose.whyItWorks && (
-                      <div className="rounded-lg bg-teal-500/10 px-2.5 py-1.5 text-[11px] text-teal-200">
+                      <div className="theme-pill-success rounded-lg px-2.5 py-1.5 text-[11px]">
                         Why it works: {activePose.whyItWorks}
                       </div>
                     )}
@@ -1151,12 +1151,12 @@ export function LiveCameraCoach({
           </div>
 
           {geminiError && (
-            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200 space-y-1">
+            <div className="theme-pill-danger rounded-2xl p-3.5 text-xs space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 Cloud AI Snapshot Check Failed
               </div>
-              <p className="text-rose-200/85">{geminiError}</p>
+              <p className="theme-text-secondary">{geminiError}</p>
             </div>
           )}
 

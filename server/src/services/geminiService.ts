@@ -2,6 +2,7 @@ import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
 import type { ZodType } from 'zod';
 import { env } from '../config/env.js';
 import { CORE_ETHICAL_SYSTEM_INSTRUCTION } from '../prompts/photographyPrompts.js';
+import { generateOpenAIStructuredCoaching } from './openaiService.js';
 
 export interface InlineImagePart {
   mimeType: string;
@@ -24,9 +25,7 @@ let cachedKey = '';
 
 function getClient(): GoogleGenAI {
   if (!env.GEMINI_API_KEY) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured in server .env. Add your key from Google AI Studio to enable AI coaching.'
-    );
+    throw new Error('Cloud AI coaching service is currently unavailable.');
   }
   if (!cachedClient || cachedKey !== env.GEMINI_API_KEY) {
     cachedClient = new GoogleGenAI({
@@ -54,15 +53,20 @@ export async function generateStructuredCoaching<T>(params: {
   fallback?: () => T;
 }): Promise<{ data: T; modelUsed: string }> {
   if (!env.GEMINI_API_KEY) {
+    if (env.OPENAI_API_KEY) {
+      try {
+        return await generateOpenAIStructuredCoaching(params);
+      } catch {
+        // Fall through cleanly to local fallback without exposing provider billing errors
+      }
+    }
     if (params.fallback) {
       return {
         data: params.zodSchema.parse(params.fallback()),
         modelUsed: 'aaksha-local-telemetry-fallback',
       };
     }
-    throw new Error(
-      'GEMINI_API_KEY is not configured in server .env. Add your key from Google AI Studio to enable AI coaching.'
-    );
+    throw new Error('Cloud AI coaching service is currently unavailable.');
   }
 
   const ai = getClient();
@@ -113,13 +117,15 @@ export async function generateStructuredCoaching<T>(params: {
       if (isRecoverableModelError(err)) {
         continue;
       }
-      if (params.fallback) {
-        return {
-          data: params.zodSchema.parse(params.fallback()),
-          modelUsed: 'aaksha-local-telemetry-fallback',
-        };
-      }
-      throw err;
+      break;
+    }
+  }
+
+  if (env.OPENAI_API_KEY) {
+    try {
+      return await generateOpenAIStructuredCoaching(params);
+    } catch {
+      // Do not surface upstream billing/quota strings to client UI
     }
   }
 
@@ -130,7 +136,9 @@ export async function generateStructuredCoaching<T>(params: {
     };
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Unable to obtain structured response from available Gemini models.');
+  throw new Error(
+    lastError instanceof Error && !/quota|credit|billing|401|403|429/i.test(lastError.message)
+      ? lastError.message
+      : 'Unable to obtain cloud coaching response right now.',
+  );
 }

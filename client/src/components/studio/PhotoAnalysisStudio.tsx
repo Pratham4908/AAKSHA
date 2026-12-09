@@ -476,8 +476,8 @@ export function PhotoAnalysisStudio({
             )}
             {!compareOriginal && showClippingMask && (
               <div className="flex items-center justify-between rounded-xl theme-bg-subtle px-3 py-1.5 text-[11px]">
-                <span className="text-rose-300 font-medium">Red = Clipped Highlights (&gt;246)</span>
-                <span className="text-cyan-300 font-medium">Cyan = Crushed Shadows (&lt;16)</span>
+                <span className="theme-text-danger font-medium">Red = Clipped Highlights (&gt;246)</span>
+                <span className="theme-text-success font-medium">Cyan = Crushed Shadows (&lt;16)</span>
               </div>
             )}
 
@@ -569,7 +569,7 @@ export function PhotoAnalysisStudio({
                   <div className="text-[10px] theme-text-muted">Highlight Clip</div>
                   <div
                     className={`mt-1 font-mono font-bold ${
-                      localLight.clippedHighlightsPct > 7 ? 'text-rose-400' : 'text-teal-300'
+                      localLight.clippedHighlightsPct > 7 ? 'theme-text-danger' : 'theme-text-success'
                     }`}
                   >
                     {localLight.clippedHighlightsPct}%
@@ -640,12 +640,12 @@ export function PhotoAnalysisStudio({
 
         <div className="space-y-4 lg:col-span-6">
           {analysisError && (
-            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200 space-y-1">
+            <div className="theme-pill-danger rounded-2xl p-4 text-xs space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 Cloud AI Critique Error
               </div>
-              <p className="text-rose-200/85">{analysisError}</p>
+              <p className="theme-text-secondary">{analysisError}</p>
             </div>
           )}
 

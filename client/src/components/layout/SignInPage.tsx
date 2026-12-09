@@ -199,7 +199,14 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
       showToast('Signed in with Google.', 'success');
       onNavigate('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google Sign-In unavailable.');
+      const raw = err instanceof Error ? err.message : '';
+      if (/unauthorized-domain|operation-not-allowed|popup-blocked|configuration-not-found/i.test(raw)) {
+        setError('Google sign-in is unavailable from this browser host. Use Email OTP, Mobile OTP, or Email & Password above.');
+      } else if (/popup-closed-by-user/i.test(raw)) {
+        setError('Google sign-in popup was closed before completing.');
+      } else {
+        setError('Unable to complete Google sign-in right now. Try Email OTP, Mobile OTP, or Email & Password.');
+      }
     } finally {
       setBusy(false);
     }
@@ -298,8 +305,8 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                   <p className="text-xs theme-text-muted truncate">
                     {user.email || user.phoneNumber}
                     {user.verifiedVia && (
-                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-300">
-                        Verified ({user.verifiedVia.replace('_', ' ')})
+                      <span className="theme-pill-success ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                        Verified ({user.verifiedVia === 'phone_otp' ? 'Mobile OTP' : user.verifiedVia === 'email_otp' ? 'Email OTP' : user.verifiedVia})
                       </span>
                     )}
                   </p>
@@ -357,8 +364,8 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                 <div className="space-y-4">
                   <div className="theme-pill-success rounded-xl p-3.5 text-xs flex items-start gap-2">
                     <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>
-                      Signed in with signed HS256 JWT + per-account isolated browser history (Firebase Cloud Sync inactive).
+                    <span className="theme-text-primary">
+                      Signed in privately. Your preferences and coaching history remain isolated to your studio account on this browser.
                     </span>
                   </div>
 
@@ -673,24 +680,24 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                           </p>
                         </div>
 
-                        {/* Sandbox delivery inbox when no live Twilio/Resend API credentials exist */}
+                        {/* Instant verification preview when external messaging gateway is inactive */}
                         {activeChallenge?.deliveryMode === 'sandbox_preview' && activeChallenge.sandboxCode && (
-                          <div className="rounded-2xl border border-teal-400/35 bg-teal-500/10 p-3.5 text-xs space-y-2">
+                          <div className="theme-pill-success rounded-2xl p-3.5 text-xs space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-teal-200">
-                                Studio Sandbox Delivery (No SMS/SMTP key set)
+                              <span className="font-semibold theme-text-primary">
+                                Instant Verification Code
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setOtpCode(activeChallenge.sandboxCode || '')}
-                                className="rounded-lg bg-teal-400/20 px-2.5 py-1 text-[11px] font-bold text-teal-200 hover:bg-teal-400/30"
+                                className="theme-btn-primary rounded-lg px-2.5 py-1 text-[11px] font-bold"
                               >
                                 Fill Code
                               </button>
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-teal-100/90">
-                              <span>Issued 6-digit OTP:</span>
-                              <span className="font-mono text-sm font-extrabold tracking-widest text-white">
+                            <div className="flex items-center gap-2 text-[11px] theme-text-secondary">
+                              <span>Your 6-digit verification code:</span>
+                              <span className="font-mono text-sm font-extrabold tracking-widest theme-text-primary">
                                 {activeChallenge.sandboxCode}
                               </span>
                             </div>
@@ -867,7 +874,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                 <div className="rounded-2xl theme-bg-subtle border theme-border p-3 text-[11px] theme-text-muted flex items-start gap-2">
                   <CloudOff className="h-4 w-4 shrink-0 mt-0.5 theme-text-accent" />
                   <span>
-                    Email OTP, Mobile OTP, and Password authentication run on AAKSHA&apos;s signed server session + PBKDF2 vault (Google OAuth &amp; Firestore activate automatically if Firebase keys are added).
+                    Sign in seamlessly with Email OTP, Mobile OTP, or Password, or explore immediately in Guest Mode.
                   </span>
                 </div>
               )}
@@ -951,9 +958,9 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
           )}
 
           <div className="border-t theme-border pt-3 space-y-1.5 theme-text-secondary">
-            <div className="font-semibold theme-text-primary">Security Highlights</div>
-            <p>• OTP codes are 6-digit CSPRNG with 5-minute TTL, HMAC digest verification, 5-attempt lockout, and single-use replay protection.</p>
-            <p>• Live delivery activates automatically via Resend (`RESEND_API_KEY`) or Twilio (`TWILIO_*`); unconfigured environments use sandbox verification preview.</p>
+            <div className="font-semibold theme-text-primary">Account Protection</div>
+            <p>• Verification codes are single-use, expire automatically after 5 minutes, and limit invalid attempts.</p>
+            <p>• Your saved photos stay private in your browser unless you explicitly analyze a frame or export a backup.</p>
           </div>
         </motion.div>
       </div>

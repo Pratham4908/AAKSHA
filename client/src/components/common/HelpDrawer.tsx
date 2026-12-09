@@ -53,7 +53,7 @@ export function HelpDrawer({ open, onClose, onNavigate }: HelpDrawerProps) {
                   <h2 className="font-display text-base font-bold theme-text-primary">
                     Help & Privacy Guide
                   </h2>
-                  <p className="text-[11px] theme-text-muted">How AAKSHA protects your photos & keys</p>
+                  <p className="text-[11px] theme-text-muted">How AAKSHA protects your photos &amp; privacy</p>
                 </div>
               </div>
               <button
@@ -83,7 +83,7 @@ export function HelpDrawer({ open, onClose, onNavigate }: HelpDrawerProps) {
                   Cloud AI Photo Uploads
                 </div>
                 <p className="theme-text-secondary leading-relaxed">
-                  Single compressed images are sent through your Express API proxy to Gemini only when you explicitly click <strong>Ask AI Coach</strong>, <strong>Analyze</strong>, or <strong>Compare</strong>. AAKSHA scores only lighting, framing, angle, and composition — never physical attractiveness.
+                  Single compressed images are analyzed by AI only when you explicitly click <strong>Ask AI Coach</strong>, <strong>Analyze</strong>, or <strong>Compare</strong>. AAKSHA evaluates lighting, framing, angle, and composition — never physical appearance.
                 </p>
               </div>
 
@@ -100,10 +100,10 @@ export function HelpDrawer({ open, onClose, onNavigate }: HelpDrawerProps) {
               <div className="theme-pill-success rounded-2xl p-4 space-y-1">
                 <div className="font-semibold flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4" />
-                  Guest Mode vs Firebase Cloud Sync
+                  Guest Mode vs Account Sync
                 </div>
                 <p className="leading-relaxed theme-text-primary">
-                  Guest Mode stores themes, editor sessions, and history locally via browser IndexedDB. Cloud sync activates only when Firebase is configured and you are signed in.
+                  Guest Mode stores themes, editor sessions, and history locally inside your browser. Cloud sync activates only when you are signed into a cloud account.
                 </p>
               </div>
             </div>

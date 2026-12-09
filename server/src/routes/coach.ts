@@ -52,7 +52,7 @@ function formatTelemetry(t: z.infer<typeof telemetryContextSchema>): string | un
 
 function handleCoachError(err: unknown, res: import('express').Response) {
   const message = err instanceof Error ? err.message : 'AI coaching request failed.';
-  const status = message.includes('GEMINI_API_KEY') ? 503 : 502;
+  const status = /unavailable/i.test(message) ? 503 : 502;
   res.status(status).json({ error: message });
 }
 

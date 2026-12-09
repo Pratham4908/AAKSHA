@@ -177,9 +177,9 @@ export function AIDashboard({ onNavigate }: AIDashboardProps) {
           </h1>
           <p className="mt-1 text-sm theme-text-secondary flex flex-wrap items-center gap-2">
             {cloudSyncActive ? (
-              <span className="inline-flex items-center gap-1.5 text-teal-300 font-medium">
+              <span className="inline-flex items-center gap-1.5 theme-text-success font-medium">
                 <Cloud className="h-4 w-4" />
-                Firebase Cloud Sync Active ({user?.displayName || user?.email}) + Local IndexedDB
+                Cloud Sync Active ({user?.displayName || user?.email}) + Local IndexedDB
               </span>
             ) : user ? (
               <span className="inline-flex items-center gap-1.5 theme-text-accent font-medium">

@@ -341,12 +341,12 @@ export function PhotoEditorStudio({ initialImageDataUrl }: PhotoEditorStudioProp
               <div className="flex items-center gap-2">
                 <span className="font-semibold theme-text-primary">Preview Canvas</span>
                 {rendering ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] text-amber-300">
+                  <span className="theme-pill-accent inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px]">
                     <Loader2 className="h-3 w-3 animate-spin" />
                     Processing pixels…
                   </span>
                 ) : (
-                  <span className="rounded-full bg-teal-500/15 px-2.5 py-0.5 text-[11px] font-medium text-teal-300">
+                  <span className="theme-pill-success rounded-full px-2.5 py-0.5 text-[11px] font-medium">
                     {modifiedCount === 0
                       ? 'Original preserved · No edits'
                       : `${modifiedCount} edit${modifiedCount === 1 ? '' : 's'} active · Non-destructive`}
@@ -639,7 +639,7 @@ export function PhotoEditorStudio({ initialImageDataUrl }: PhotoEditorStudioProp
             </div>
 
             {aiError && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <div className="theme-pill-accent rounded-xl px-3 py-2 text-xs">
                 {aiError}
               </div>
             )}
@@ -661,7 +661,7 @@ export function PhotoEditorStudio({ initialImageDataUrl }: PhotoEditorStudioProp
                         type="button"
                         onClick={() => handleApplySuggestion(plan)}
                         className={`shrink-0 inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
-                          applied ? 'bg-teal-500/20 text-teal-300 border border-teal-400/40' : 'studio-gradient-cta'
+                          applied ? 'theme-pill-success' : 'studio-gradient-cta'
                         }`}
                       >
                         {applied && <Check className="h-3 w-3" />}
