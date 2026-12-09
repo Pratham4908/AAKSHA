@@ -36,12 +36,14 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showPoseGhost: true,
   saveLocalThumbnails: true,
   syncHistoryToCloud: true,
-  theme: 'system',
+  theme: 'midnight-dark',
   reducedMotion: false,
   onboardingCompleted: false,
 };
 
-export type CompositionGridMode = 'thirds' | 'golden_spiral' | 'center' | 'off';
+export type CompositionGridMode = 'thirds' | 'golden_spiral' | 'crosshair' | 'center' | 'off';
+
+export type StudioShootMode = 'portrait' | 'street' | 'architecture' | 'landscape' | 'macro' | 'group';
 
 export interface LightingTelemetry {
   brightness: number; // 0..255
@@ -53,7 +55,10 @@ export interface LightingTelemetry {
   crushedShadowsPct: number;
   contrastSpread: number;
   warmthBias: number; // positive = warm, negative = cool
+  estimatedKelvin: number; // ~2800K..8500K
+  dominantPalette: string[]; // up to 5 hex swatches
   histogramBins: number[]; // 16 normalized bins 0..100
+  histogramBins32: number[]; // 32 normalized bins 0..100 for Analysis Lab
   lightingType:
     | 'Balanced Natural'
     | 'Low Light'
@@ -193,8 +198,18 @@ export interface LearningFeedbackResult {
   conceptRecap: string;
 }
 
+export interface StudioUser {
+  uid: string;
+  email: string | null;
+  phoneNumber?: string | null;
+  displayName: string | null;
+  verifiedVia?: 'firebase' | 'password' | 'email_otp' | 'phone_otp';
+  provider: 'firebase' | 'local_studio';
+}
+
 export interface CoachingSessionRecord {
   id: string;
+  ownerId?: string;
   createdAt: number;
   mode: 'live_capture' | 'photo_analysis' | 'best_shot' | 'before_after' | 'learning';
   title: string;
@@ -210,4 +225,5 @@ export interface ServiceStatusReport {
   placesProxy: { configured: boolean; billingNote: string };
   goldenHour: { configured: boolean; provider: string };
   onDeviceCV: { configured: boolean; provider: string };
+  auth?: { firebaseConfigured: boolean; studioAuthAvailable: boolean; provider: string };
 }

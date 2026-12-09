@@ -346,6 +346,79 @@ async function searchNominatimSpots(params: {
   return rawSpots;
 }
 
+async function searchOverpassSpots(params: {
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  theme: SpotTheme;
+}): Promise<PhotoSpot[]> {
+  const radius = Math.min(Math.max(params.radiusMeters, 1000), 10000);
+  const tagFilters: Record<SpotTheme, string[]> = {
+    all: ['"leisure"="park"', '"tourism"="viewpoint"', '"tourism"="attraction"', '"historic"="monument"'],
+    portraits: ['"leisure"="park"', '"leisure"="garden"', '"tourism"="attraction"'],
+    nature: ['"leisure"="park"', '"leisure"="garden"', '"natural"="water"'],
+    sunset: ['"tourism"="viewpoint"', '"leisure"="park"', '"natural"="peak"'],
+    street: ['"tourism"="attraction"', '"amenity"="marketplace"', '"historic"="monument"'],
+    architecture: ['"historic"="monument"', '"tourism"="museum"', '"historic"="memorial"'],
+  };
+  const tags = tagFilters[params.theme] || tagFilters.all;
+  const clauses = tags
+    .map((t) => `node(around:${radius},${params.lat},${params.lng})[${t}]["name"];way(around:${radius},${params.lat},${params.lng})[${t}]["name"];`)
+    .join('');
+  const ql = `[out:json][timeout:6];(${clauses});out center 18;`;
+
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': 'AAKSHA-PhotographyCoach/1.0',
+      },
+      body: `data=${encodeURIComponent(ql)}`,
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      elements?: Array<{
+        id: number;
+        lat?: number;
+        lon?: number;
+        center?: { lat: number; lon: number };
+        tags?: Record<string, string>;
+      }>;
+    };
+
+    const spots: PhotoSpot[] = [];
+    for (const el of data.elements || []) {
+      const pLat = el.lat ?? el.center?.lat;
+      const pLng = el.lon ?? el.center?.lon;
+      const name = el.tags?.name?.trim();
+      if (pLat === undefined || pLng === undefined || !name) continue;
+      if (!isPhotogenicCandidate(name)) continue;
+
+      const rawCat =
+        el.tags?.tourism || el.tags?.leisure || el.tags?.historic || el.tags?.natural || params.theme;
+      spots.push({
+        id: `overpass-${el.id}`,
+        name,
+        address: el.tags?.['addr:street'] || `${pLat.toFixed(4)}, ${pLng.toFixed(4)}`,
+        category: rawCat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        lat: pLat,
+        lng: pLng,
+        distanceMeters: haversineMeters(params.lat, params.lng, pLat, pLng),
+        photoNames: [],
+        directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${pLat},${pLng}`,
+        photographyTip: THEME_TIPS[params.theme],
+        source: 'openstreetmap',
+      });
+    }
+    return spots;
+  } catch {
+    return [];
+  }
+}
+
 async function searchFreeSpots(params: {
   lat: number;
   lng: number;
@@ -353,14 +426,15 @@ async function searchFreeSpots(params: {
   theme: SpotTheme;
 }): Promise<PhotoSpot[]> {
   const city = await reverseGeocodeCity(params.lat, params.lng);
-  const [wikiThemeSpots, wikiGeoSpots, nomSpots] = await Promise.all([
+  const [wikiThemeSpots, wikiGeoSpots, nomSpots, overpassSpots] = await Promise.all([
     searchWikipediaThemeSpots({ ...params, city }),
     searchWikipediaNearbyLandmarks(params),
     searchNominatimSpots(params),
+    searchOverpassSpots(params),
   ]);
 
   const merged = new Map<string, PhotoSpot>();
-  for (const s of [...wikiThemeSpots, ...wikiGeoSpots, ...nomSpots]) {
+  for (const s of [...wikiThemeSpots, ...wikiGeoSpots, ...nomSpots, ...overpassSpots]) {
     const key = s.name.toLowerCase();
     const existing = merged.get(key);
     if (!existing) {

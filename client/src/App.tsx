@@ -1,42 +1,57 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { LogIn, ShieldCheck, UserCheck } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ThemeProvider } from './context/ThemeContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { apiClient } from './services/apiClient';
 import type { ServiceStatusReport } from './types';
 import type { PoseTemplate } from './utils/poseLibrary';
+import { getRouteTitle, normalizePathname, type AppRoute } from './utils/router';
+import { generateSampleSceneDataUrl, type SampleSceneId } from './utils/samplePhotos';
 import { ApiStatusBanner } from './components/common/ApiStatusBanner';
+import { HelpDrawer } from './components/common/HelpDrawer';
 import { PermissionModal, type PermissionKind } from './components/common/PermissionModal';
-import { AuthModal } from './components/layout/AuthModal';
-import { SidebarNav, type NavTab } from './components/layout/SidebarNav';
-import { SplashScreen } from './components/onboarding/SplashScreen';
+import { SignInPage } from './components/layout/SignInPage';
+import { TopStudioNav } from './components/layout/TopStudioNav';
 import { OnboardingModal } from './components/onboarding/OnboardingModal';
+import { SplashScreen } from './components/onboarding/SplashScreen';
 import { HomeStudio } from './components/home/HomeStudio';
 import { LiveCameraCoach } from './components/camera/LiveCameraCoach';
 import { PhotoAnalysisStudio } from './components/studio/PhotoAnalysisStudio';
+import { PhotoEditorStudio } from './components/studio/PhotoEditorStudio';
 import { SmartPoseExplorer } from './components/studio/SmartPoseExplorer';
 import { BestShotSelector } from './components/studio/BestShotSelector';
 import { BeforeAfterStudio } from './components/studio/BeforeAfterStudio';
+import { AIDashboard } from './components/dashboard/AIDashboard';
 import { GoldenHourGuide } from './components/explore/GoldenHourGuide';
 import { PhotographySpotFinder } from './components/explore/PhotographySpotFinder';
 import { LearningMode } from './components/learn/LearningMode';
-import { SessionHistory } from './components/profile/SessionHistory';
 import { PersonalCoachPrefs } from './components/profile/PersonalCoachPrefs';
 
 function AakshaWorkspace() {
-  const { user, localProfileName, preferences, updatePreferences } = useAuth();
+  const { preferences, updatePreferences } = useAuth();
+  const { effectiveReducedMotion } = useTheme();
   const { showToast } = useToast();
 
-  const [showSplash, setShowSplash] = useState(true);
+  const [currentRoute, setCurrentRoute] = useState<AppRoute>(() =>
+    normalizePathname(typeof window !== 'undefined' ? window.location.pathname : '/'),
+  );
+
+  // Only show auto-splash on initial Showcase '/' visit when not yet seen in this tab
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const isRoot = normalizePathname(window.location.pathname) === '/';
+    const alreadyPlayed = sessionStorage.getItem('aaksha_splash_played') === 'true';
+    return isRoot && !alreadyPlayed;
+  });
+
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
-  const [authOpen, setAuthOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [serviceStatus, setServiceStatus] = useState<ServiceStatusReport | null>(null);
 
   const [selectedPoseId, setSelectedPoseId] = useState<string | undefined>(undefined);
   const [analysisSeedImage, setAnalysisSeedImage] = useState<string | null>(null);
+  const [editorSeedImage, setEditorSeedImage] = useState<string | null>(null);
   const [bestShotSeedPhotos, setBestShotSeedPhotos] = useState<string[] | undefined>(undefined);
   const [beforeAfterSeed, setBeforeAfterSeed] = useState<string | null>(null);
 
@@ -52,10 +67,34 @@ function AakshaWorkspace() {
       .catch(() => {});
   }, []);
 
+  // Sync browser back/forward navigation with History API
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentRoute(normalizePathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Update document title whenever route changes
+  useEffect(() => {
+    document.title = getRouteTitle(currentRoute);
+  }, [currentRoute]);
+
+  const navigate = useCallback((route: AppRoute) => {
+    const normalized = normalizePathname(route);
+    if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
+      window.history.pushState({ route: normalized }, '', normalized);
+    }
+    setCurrentRoute(normalized);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const handleSplashDone = () => {
     setShowSplash(false);
+    sessionStorage.setItem('aaksha_splash_played', 'true');
     const seen = localStorage.getItem('aaksha_onboarding_seen') === 'true';
-    if (!seen && !preferences.onboardingCompleted) {
+    if (!seen && !preferences.onboardingCompleted && currentRoute === '/') {
       setShowOnboarding(true);
     }
   };
@@ -98,7 +137,7 @@ function AakshaWorkspace() {
         navigator.geolocation.getCurrentPosition(
           (pos) => cb({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
           () => showToast('Location permission denied. You can search any city manually.', 'info'),
-          { enableHighAccuracy: false, timeout: 8000 }
+          { enableHighAccuracy: false, timeout: 8000 },
         );
       },
     });
@@ -106,135 +145,79 @@ function AakshaWorkspace() {
 
   const handleUsePoseInCamera = (pose: PoseTemplate) => {
     setSelectedPoseId(pose.id);
-    setActiveTab('live');
-    showToast(`Loaded "${pose.name}" ghost guide in Live Camera Coach.`, 'success');
+    navigate('/studio');
+    showToast(`Loaded "${pose.name}" ghost guide in Camera Studio.`, 'success');
+  };
+
+  const handleInspectSample = (sampleId: SampleSceneId) => {
+    const dataUrl = generateSampleSceneDataUrl(sampleId);
+    setAnalysisSeedImage(dataUrl);
+    navigate('/analysis');
+    showToast('Loaded curated sample into Analysis Lab.', 'info');
   };
 
   const handleSendCaptureToAnalysis = (dataUrl: string) => {
     setAnalysisSeedImage(dataUrl);
-    setActiveTab('analyze');
+    navigate('/analysis');
+  };
+
+  const handleSendToEditor = (dataUrl: string) => {
+    setEditorSeedImage(dataUrl);
+    navigate('/editor');
+    showToast('Opened photo inside Enhancer & Color.', 'info');
   };
 
   const handleSendTakesToBestShot = (takes: string[]) => {
     setBestShotSeedPhotos(takes);
-    setActiveTab('best_shot');
+    navigate('/best-shot');
     showToast(`Loaded ${takes.length} captured takes into Best Shot Picker.`, 'info');
   };
 
   const handleSendToBeforeAfter = (beforeDataUrl: string) => {
     setBeforeAfterSeed(beforeDataUrl);
-    setActiveTab('before_after');
+    navigate('/before-after');
     showToast('Original photo loaded as BEFORE. Upload your improved retake as AFTER.', 'info');
   };
 
   const mapsConfigured = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
+  const showBanner =
+    currentRoute === '/studio' ||
+    currentRoute === '/analysis' ||
+    currentRoute === '/spots' ||
+    currentRoute === '/dashboard';
 
   return (
-    <div className="min-h-screen flex theme-text-primary">
-      <SplashScreen visible={showSplash} onComplete={handleSplashDone} />
-      <OnboardingModal open={showOnboarding} onComplete={handleFinishOnboarding} />
+    <MotionConfig reducedMotion={effectiveReducedMotion ? 'always' : 'user'}>
+      <div className="min-h-screen flex flex-col theme-text-primary">
+        <SplashScreen visible={showSplash} onComplete={handleSplashDone} />
+        <OnboardingModal open={showOnboarding} onComplete={handleFinishOnboarding} />
 
-      <SidebarNav
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onOpenAuth={() => setAuthOpen(true)}
-      />
+        <TopStudioNav
+          currentRoute={currentRoute}
+          onNavigate={navigate}
+          onOpenHelp={() => setHelpOpen(true)}
+        />
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Studio Bar */}
-        <header className="theme-header sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-3 lg:px-8">
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2.5 lg:hidden"
-          >
-            <div
-              className="flex h-8 w-8 items-center justify-center rounded-lg font-display font-extrabold text-sm"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              A
-            </div>
-            <span className="font-display text-sm font-bold theme-text-primary">AAKSHA</span>
-          </button>
-
-          <div className="hidden lg:flex items-center gap-2 text-xs theme-text-muted">
-            <ShieldCheck className="h-4 w-4 theme-text-success" />
-            <span>
-              Privacy-conscious coaching · Technical craft only · Zero physical appearance ratings
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex items-center gap-1 overflow-x-auto max-w-[58vw] lg:hidden">
-              {(
-                [
-                  { id: 'poses', label: 'Poses' },
-                  { id: 'best_shot', label: 'Best' },
-                  { id: 'before_after', label: 'B/A' },
-                  { id: 'golden_hour', label: 'Light' },
-                  { id: 'learn', label: 'Learn' },
-                  { id: 'history', label: 'Saved' },
-                ] as Array<{ id: NavTab; label: string }>
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
-                    activeTab === item.id
-                      ? 'theme-pill-accent font-semibold'
-                      : 'theme-text-muted hover:theme-text-primary'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setAuthOpen(true)}
-              className="theme-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
-            >
-              {user ? (
-                <>
-                  <UserCheck className="h-3.5 w-3.5 theme-text-success" />
-                  <span className="hidden sm:inline">{user.displayName || 'Account'}</span>
-                </>
-              ) : localProfileName ? (
-                <>
-                  <UserCheck className="h-3.5 w-3.5 theme-text-accent" />
-                  <span className="hidden sm:inline">{localProfileName}</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-3.5 w-3.5 theme-text-accent" />
-                  <span>Sign In</span>
-                </>
-              )}
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 px-4 py-5 pb-24 lg:px-8 lg:py-7 lg:pb-10 max-w-7xl w-full mx-auto">
-          <ApiStatusBanner status={serviceStatus} mapsConfigured={mapsConfigured} />
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+          {showBanner && <ApiStatusBanner status={serviceStatus} mapsConfigured={mapsConfigured} />}
 
           <AnimatePresence mode="wait">
             <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
+              key={currentRoute}
+              initial={{ opacity: 0, y: effectiveReducedMotion ? 0 : 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              exit={{ opacity: 0, y: effectiveReducedMotion ? 0 : -6 }}
+              transition={{ duration: effectiveReducedMotion ? 0.05 : 0.18, ease: [0.22, 1, 0.36, 1] }}
             >
-              {activeTab === 'home' && (
+              {currentRoute === '/' && (
                 <HomeStudio
-                  onNavigate={setActiveTab}
+                  onNavigate={navigate}
+                  onInspectSample={handleInspectSample}
                   onReplayOnboarding={() => setShowOnboarding(true)}
                 />
               )}
 
-              {activeTab === 'live' && (
+              {currentRoute === '/studio' && (
                 <LiveCameraCoach
                   selectedPoseId={selectedPoseId}
                   onSendToDeepAnalysis={handleSendCaptureToAnalysis}
@@ -244,45 +227,51 @@ function AakshaWorkspace() {
                 />
               )}
 
-              {activeTab === 'analyze' && (
+              {currentRoute === '/editor' && (
+                <PhotoEditorStudio initialImageDataUrl={editorSeedImage} />
+              )}
+
+              {currentRoute === '/dashboard' && <AIDashboard onNavigate={navigate} />}
+
+              {currentRoute === '/analysis' && (
                 <PhotoAnalysisStudio
-                  key={analysisSeedImage || 'default-upload'}
                   initialImageDataUrl={analysisSeedImage}
                   onSendToBeforeAfter={handleSendToBeforeAfter}
+                  onSendToEditor={handleSendToEditor}
                 />
               )}
 
-              {activeTab === 'poses' && (
+              {currentRoute === '/signin' && <SignInPage onNavigate={navigate} />}
+
+              {currentRoute === '/poses' && (
                 <SmartPoseExplorer onUsePoseInCamera={handleUsePoseInCamera} />
               )}
 
-              {activeTab === 'best_shot' && (
+              {currentRoute === '/best-shot' && (
                 <BestShotSelector
                   key={bestShotSeedPhotos ? bestShotSeedPhotos.join('|').slice(0, 32) : 'best-default'}
                   initialPhotos={bestShotSeedPhotos}
                 />
               )}
 
-              {activeTab === 'before_after' && (
+              {currentRoute === '/before-after' && (
                 <BeforeAfterStudio
                   key={beforeAfterSeed || 'ba-default'}
                   initialBeforeImage={beforeAfterSeed}
                 />
               )}
 
-              {activeTab === 'golden_hour' && (
+              {currentRoute === '/golden-hour' && (
                 <GoldenHourGuide onRequestLocation={requestLocationPermission} />
               )}
 
-              {activeTab === 'spots' && (
+              {currentRoute === '/spots' && (
                 <PhotographySpotFinder onRequestLocation={requestLocationPermission} />
               )}
 
-              {activeTab === 'learn' && <LearningMode />}
+              {currentRoute === '/learn' && <LearningMode />}
 
-              {activeTab === 'history' && <SessionHistory />}
-
-              {activeTab === 'preferences' && (
+              {currentRoute === '/settings' && (
                 <PersonalCoachPrefs
                   onReplaySplash={() => setShowSplash(true)}
                   onReplayOnboarding={() => setShowOnboarding(true)}
@@ -291,15 +280,47 @@ function AakshaWorkspace() {
             </motion.div>
           </AnimatePresence>
         </main>
-      </div>
 
-      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
-      <PermissionModal
-        kind={pendingPermission?.kind || null}
-        onConfirm={() => pendingPermission?.onConfirm()}
-        onCancel={() => setPendingPermission(null)}
-      />
-    </div>
+        {/* Studio Footer */}
+        <footer className="border-t theme-border px-4 py-5 sm:px-6 lg:px-8 mt-auto">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs theme-text-muted">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-display font-bold theme-text-primary">AAKSHA</span>
+              <span>·</span>
+              <span>On-device preview CV · Explicit cloud coaching · Photography craft only</span>
+            </div>
+            <nav aria-label="Footer studio routes" className="flex flex-wrap items-center gap-4">
+              <button type="button" onClick={() => navigate('/')} className="hover:theme-text-primary">
+                Showcase
+              </button>
+              <button type="button" onClick={() => navigate('/studio')} className="hover:theme-text-primary">
+                Camera Studio
+              </button>
+              <button type="button" onClick={() => navigate('/editor')} className="hover:theme-text-primary">
+                Enhancer &amp; Color
+              </button>
+              <button type="button" onClick={() => navigate('/dashboard')} className="hover:theme-text-primary">
+                AI Dashboard
+              </button>
+              <button type="button" onClick={() => navigate('/analysis')} className="hover:theme-text-primary">
+                Analysis Lab
+              </button>
+              <button type="button" onClick={() => setHelpOpen(true)} className="hover:theme-text-primary">
+                Help &amp; Privacy
+              </button>
+            </nav>
+          </div>
+        </footer>
+
+        <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} onNavigate={navigate} />
+
+        <PermissionModal
+          kind={pendingPermission?.kind || null}
+          onConfirm={() => pendingPermission?.onConfirm()}
+          onCancel={() => setPendingPermission(null)}
+        />
+      </div>
+    </MotionConfig>
   );
 }
 

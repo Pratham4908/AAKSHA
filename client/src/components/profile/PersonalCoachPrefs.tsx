@@ -187,9 +187,11 @@ export function PersonalCoachPrefs({ onReplaySplash, onReplayOnboarding }: Perso
         </h2>
         <p className="mt-1 text-sm theme-text-secondary">
           Hover any theme card to preview it live across the entire studio, and click to save.
-          {user
+          {user?.provider === 'firebase'
             ? ' Synced privately to your Firebase account.'
-            : ' Saved locally on this device (sign in to sync across devices).'}
+            : user
+              ? ` Saved privately to your Studio Auth account (${user.displayName || user.email}).`
+              : ' Saved locally on this device (sign in to isolate per account).'}
         </p>
       </div>
 

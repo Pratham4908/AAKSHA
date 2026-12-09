@@ -27,9 +27,9 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 function readInitialTheme(): ThemeId {
   try {
     const val = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
-    return val || 'system';
+    return val || 'midnight-dark';
   } catch {
-    return 'system';
+    return 'midnight-dark';
   }
 }
 

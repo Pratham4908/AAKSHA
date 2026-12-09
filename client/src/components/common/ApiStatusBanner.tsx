@@ -38,21 +38,13 @@ export function ApiStatusBanner({ status, mapsConfigured }: ApiStatusBannerProps
               geminiReady ? 'theme-pill-success' : 'theme-pill-accent'
             }`}
           >
-            {geminiReady ? `Gemini (${status?.gemini.model})` : 'Gemini Key Needed'}
+            {geminiReady ? `Gemini (${status?.gemini.model})` : 'AI Coach (Local Fallback Active)'}
           </span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-              placesReady ? 'theme-pill-success' : 'theme-pill-success'
-            }`}
-          >
-            {placesReady ? 'Spot Finder (Maps + OSM)' : 'Spot Finder (Free OSM Active)'}
+          <span className="theme-pill-success rounded-full px-2.5 py-0.5 text-[11px] font-medium">
+            {placesReady ? 'Spot Finder (Maps + Free OSM)' : 'Spot Finder (Free OSM + Wikimedia)'}
           </span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-              isFirebaseConfigured ? 'theme-pill-success' : 'theme-bg-subtle theme-text-muted'
-            }`}
-          >
-            {isFirebaseConfigured ? 'Firebase Auth Ready' : 'Guest Mode (Local Storage)'}
+          <span className="theme-pill-success rounded-full px-2.5 py-0.5 text-[11px] font-medium">
+            {isFirebaseConfigured ? 'Firebase Auth Ready' : 'Studio Auth Active (Email + JWT)'}
           </span>
         </div>
         {expanded ? (

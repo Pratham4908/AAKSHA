@@ -42,12 +42,72 @@ body {
   font-family: var(--font-sans);
   background-color: var(--bg-app);
   background-image:
-    radial-gradient(ellipse 80% 55% at 15% -10%, var(--bg-radial-a), transparent 65%),
-    radial-gradient(ellipse 70% 50% at 90% 10%, var(--bg-radial-b), transparent 60%);
+    radial-gradient(ellipse 75% 48% at 12% -8%, var(--bg-radial-a), transparent 62%),
+    radial-gradient(ellipse 68% 46% at 88% 8%, var(--bg-radial-b), transparent 58%),
+    radial-gradient(ellipse 60% 40% at 52% 96%, color-mix(in srgb, var(--success) 7%, transparent), transparent 60%);
   background-attachment: fixed;
   color: var(--text-primary);
   overflow-x: hidden;
   transition: background-color 320ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms ease;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Tactile camera-dial styling for range sliders */
+input[type="range"] {
+  height: 6px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  transition: transform 140ms ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+/* Restrained studio ambient light sweep on highlight panels */
+.studio-viewfinder-frame {
+  position: relative;
+}
+
+.studio-viewfinder-frame::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.studio-gradient-cta {
+  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 38%, #f59e0b 75%, #14b8a6 100%);
+  color: #ffffff;
+  font-weight: 600;
+  transition: filter 180ms ease, transform 140ms ease, box-shadow 200ms ease;
+}
+
+.studio-gradient-cta:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 10px 28px -10px rgba(139, 92, 246, 0.55);
+}
+
+.studio-gradient-cta:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 h1, h2, h3, h4, .font-display {

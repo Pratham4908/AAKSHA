@@ -10,6 +10,7 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { env, getServiceStatus } from './config/env.js';
 import { optionalAuthContext } from './middleware/auth.js';
+import { authRouter } from './routes/auth.js';
 import { coachRouter } from './routes/coach.js';
 import { goldenHourRouter } from './routes/goldenHour.js';
 import { placesRouter } from './routes/places.js';
@@ -41,6 +42,14 @@ export function createApp() {
     message: { error: 'Too many AI coaching requests in a short window. Please pause a moment.' },
   });
 
+  const authOtpLimiter = rateLimit({
+    windowMs: 5 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many authentication attempts. Please wait a few minutes.' },
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'AAKSHA Coaching API', timestamp: new Date().toISOString() });
   });
@@ -49,6 +58,8 @@ export function createApp() {
     res.json(getServiceStatus());
   });
 
+  app.use('/api/auth/otp', authOtpLimiter);
+  app.use('/api/auth', authRouter);
   app.use('/api/coach', coachLimiter, coachRouter);
   app.use('/api/golden-hour', goldenHourRouter);
   app.use('/api/places', placesRouter);

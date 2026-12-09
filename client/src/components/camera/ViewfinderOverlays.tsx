@@ -2,6 +2,12 @@ import { motion } from 'framer-motion';
 import type { CompositionGridMode } from '../../types';
 import type { PoseTemplate } from '../../utils/poseLibrary';
 
+interface ViewfinderFocusPoint {
+  x: number; // 0..1 normalized
+  y: number; // 0..1 normalized
+  modeLabel?: string;
+}
+
 interface ViewfinderOverlaysProps {
   showGrid?: boolean;
   gridMode?: CompositionGridMode;
@@ -11,6 +17,7 @@ interface ViewfinderOverlaysProps {
   headroomPct?: number;
   readyToShoot?: boolean;
   showFocusBracket?: boolean;
+  focusPoint?: ViewfinderFocusPoint | null;
 }
 
 export function ViewfinderOverlays({
@@ -22,6 +29,7 @@ export function ViewfinderOverlays({
   headroomPct = 0,
   readyToShoot = false,
   showFocusBracket = true,
+  focusPoint = null,
 }: ViewfinderOverlaysProps) {
   const effectiveGrid: CompositionGridMode = gridMode ?? (showGrid ? 'thirds' : 'off');
   const isLevel = Math.abs(horizonTiltDeg) <= 4;
@@ -80,6 +88,17 @@ export function ViewfinderOverlays({
             </>
           )}
 
+          {effectiveGrid === 'crosshair' && (
+            <>
+              <line x1="150" y1="0" x2="150" y2="300" stroke="rgba(45,212,191,0.34)" strokeWidth="0.7" strokeDasharray="4 4" />
+              <line x1="0" y1="150" x2="300" y2="150" stroke="rgba(45,212,191,0.34)" strokeWidth="0.7" strokeDasharray="4 4" />
+              <line x1="138" y1="150" x2="162" y2="150" stroke="rgba(244,114,182,0.8)" strokeWidth="1.2" />
+              <line x1="150" y1="138" x2="150" y2="162" stroke="rgba(244,114,182,0.8)" strokeWidth="1.2" />
+              <circle cx="150" cy="150" r="18" fill="none" stroke="rgba(45,212,191,0.65)" strokeWidth="0.9" />
+              <circle cx="150" cy="150" r="46" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="0.6" strokeDasharray="2 4" />
+            </>
+          )}
+
           {/* Ideal headroom zone (8% - 15% from top) */}
           <rect
             x="0"
@@ -124,6 +143,30 @@ export function ViewfinderOverlays({
               readyToShoot ? 'border-emerald-400' : 'border-amber-300/80'
             }`}
           />
+        </motion.div>
+      )}
+
+      {/* Interactive Click-to-Focus Reticle */}
+      {focusPoint && (
+        <motion.div
+          key={`${focusPoint.x.toFixed(2)}-${focusPoint.y.toFixed(2)}`}
+          initial={{ scale: 1.28, opacity: 0.95 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.22 }}
+          className="absolute -translate-x-1/2 -translate-y-1/2"
+          style={{
+            left: `${Math.max(8, Math.min(92, focusPoint.x * 100))}%`,
+            top: `${Math.max(8, Math.min(92, focusPoint.y * 100))}%`,
+          }}
+        >
+          <div className="h-14 w-14 rounded-full border-2 border-teal-300 shadow-[0_0_16px_rgba(45,212,191,0.45)] flex items-center justify-center">
+            <div className="h-2 w-2 rounded-full bg-teal-300" />
+          </div>
+          {focusPoint.modeLabel && (
+            <div className="mt-1 text-center rounded bg-black/75 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-teal-200 whitespace-nowrap">
+              {focusPoint.modeLabel}
+            </div>
+          )}
         </motion.div>
       )}
 

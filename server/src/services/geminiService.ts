@@ -12,7 +12,6 @@ function getCandidateModels(): string[] {
   const candidates = [
     env.GEMINI_MODEL,
     'gemini-3.6-flash',
-    'gemini-3.7-flash',
     'gemini-3.5-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
@@ -52,7 +51,20 @@ export async function generateStructuredCoaching<T>(params: {
   responseSchema: Record<string, unknown>;
   zodSchema: ZodType<T>;
   temperature?: number;
+  fallback?: () => T;
 }): Promise<{ data: T; modelUsed: string }> {
+  if (!env.GEMINI_API_KEY) {
+    if (params.fallback) {
+      return {
+        data: params.zodSchema.parse(params.fallback()),
+        modelUsed: 'aaksha-local-telemetry-fallback',
+      };
+    }
+    throw new Error(
+      'GEMINI_API_KEY is not configured in server .env. Add your key from Google AI Studio to enable AI coaching.'
+    );
+  }
+
   const ai = getClient();
   const models = getCandidateModels();
 
@@ -101,8 +113,21 @@ export async function generateStructuredCoaching<T>(params: {
       if (isRecoverableModelError(err)) {
         continue;
       }
+      if (params.fallback) {
+        return {
+          data: params.zodSchema.parse(params.fallback()),
+          modelUsed: 'aaksha-local-telemetry-fallback',
+        };
+      }
       throw err;
     }
+  }
+
+  if (params.fallback) {
+    return {
+      data: params.zodSchema.parse(params.fallback()),
+      modelUsed: 'aaksha-local-telemetry-fallback',
+    };
   }
 
   throw lastError instanceof Error

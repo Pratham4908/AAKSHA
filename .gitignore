@@ -12,3 +12,4 @@ client/public/wasm/
 Thumbs.db
 coverage/
 .firebase/
+.aaksha-local/

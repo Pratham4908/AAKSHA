@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   AlertCircle,
   Camera,
   CheckCircle2,
@@ -8,26 +9,43 @@ import {
   Eye,
   Grid3X3,
   ImagePlus,
+  Layers,
+  Palette,
+  Sliders,
   Sparkles,
   Sun,
+  Thermometer,
   Upload,
   Volume2,
   Wand2,
 } from 'lucide-react';
 import { compressImageFile, loadHtmlImage } from '../../utils/imageHelpers';
-import { analyzeImagePixels, extractImageDataFromSource } from '../../utils/lightingAnalyzer';
+import {
+  analyzeCompositionEdges,
+  analyzeImagePixels,
+  buildClippingMaskDataUrl,
+  extractImageDataFromSource,
+  type CompositionEdgeDiagnostics,
+} from '../../utils/lightingAnalyzer';
 import { evaluatePoseGeometry } from '../../utils/poseGeometry';
-import { generateSampleSceneDataUrl, type SampleSceneId } from '../../utils/samplePhotos';
+import {
+  CURATED_SHOWCASE_SAMPLES,
+  generateSampleSceneDataUrl,
+  type SampleSceneId,
+} from '../../utils/samplePhotos';
 import { detectPoseOnImageElement } from '../../services/mediapipeService';
 import { apiClient, buildUserCoachContext } from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
+import { STUDIO_EASE } from '../../utils/motion';
 import { speechCoach } from '../../utils/speechCoach';
 import { ScoreRing } from '../common/ScoreRing';
 import { ViewfinderOverlays } from '../camera/ViewfinderOverlays';
 import { saveLocalSession } from '../../utils/localHistory';
 import { saveCloudSession } from '../../services/firestoreService';
 import type {
+  CompositionGridMode,
   LightingTelemetry,
   PhotoAnalysisResult,
   PhotoCategory,
@@ -37,37 +55,46 @@ import type {
 interface PhotoAnalysisStudioProps {
   initialImageDataUrl?: string | null;
   onSendToBeforeAfter?: (beforeDataUrl: string) => void;
+  onSendToEditor?: (imageDataUrl: string) => void;
 }
 
 const SCAN_STAGES = [
-  'Reading exposure & backlight balance...',
+  'Reading 32-bin histogram & exposure balance...',
   'Checking headroom & rule-of-thirds geometry...',
   'Scanning background edges for distractions...',
   'Crafting actionable camera & pose tips...',
 ];
 
-const SAMPLE_PILLS: Array<{ id: SampleSceneId; label: string }> = [
-  { id: 'backlit_before', label: 'Backlit Portrait' },
-  { id: 'golden_park_portrait', label: 'Golden Hour Park' },
-  { id: 'cluttered_street_take', label: 'Busy Background' },
+const LAB_OVERLAY_OPTIONS: Array<{ id: CompositionGridMode; label: string }> = [
+  { id: 'thirds', label: 'Thirds' },
+  { id: 'golden_spiral', label: 'Golden Spiral' },
+  { id: 'crosshair', label: 'Crosshair' },
+  { id: 'off', label: 'Off' },
 ];
 
 export function PhotoAnalysisStudio({
   initialImageDataUrl,
   onSendToBeforeAfter,
+  onSendToEditor,
 }: PhotoAnalysisStudioProps) {
   const { user, preferences } = useAuth();
+  const { effectiveReducedMotion } = useTheme();
   const { showToast } = useToast();
 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(initialImageDataUrl || null);
   const [category, setCategory] = useState<PhotoCategory>(preferences.defaultCategory);
-  const [goal, setGoal] = useState('Natural portrait / social media');
-  const [showOverlayGrid, setShowOverlayGrid] = useState(true);
+  const [goal, setGoal] = useState('Natural portrait / clean light & composition');
+  const [overlayMode, setOverlayMode] = useState<CompositionGridMode>('thirds');
+  const [compareOriginal, setCompareOriginal] = useState(false);
+  const [showClippingMask, setShowClippingMask] = useState(false);
+  const [clippingMaskUrl, setClippingMaskUrl] = useState<string | null>(null);
   const [previewLightFix, setPreviewLightFix] = useState(false);
 
   const [localLight, setLocalLight] = useState<LightingTelemetry | null>(null);
+  const [localEdges, setLocalEdges] = useState<CompositionEdgeDiagnostics | null>(null);
   const [localPose, setLocalPose] = useState<PoseGeometryTelemetry | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [scanStageIdx, setScanStageIdx] = useState(0);
   const [analysis, setAnalysis] = useState<PhotoAnalysisResult | null>(null);
   const [modelUsed, setModelUsed] = useState<string>('');
@@ -89,7 +116,9 @@ export function PhotoAnalysisStudio({
       if (px) {
         lightStats = analyzeImagePixels(px);
         setLocalLight(lightStats);
+        setLocalEdges(analyzeCompositionEdges(px));
       }
+      setClippingMaskUrl(buildClippingMaskDataUrl(img));
 
       const poses = await detectPoseOnImageElement(img).catch(() => []);
       const poseStats = evaluatePoseGeometry(poses);
@@ -100,11 +129,24 @@ export function PhotoAnalysisStudio({
     }
   };
 
+  useEffect(() => {
+    if (initialImageDataUrl) {
+      setImageDataUrl(initialImageDataUrl);
+      setAnalysis(null);
+      setAnalysisError(null);
+      setShowClippingMask(false);
+      setPreviewLightFix(false);
+      void runLocalPreScan(initialImageDataUrl);
+    }
+  }, [initialImageDataUrl]);
+
   const loadSample = async (id: SampleSceneId) => {
     const sampleUrl = generateSampleSceneDataUrl(id);
     if (!sampleUrl) return;
     setImageDataUrl(sampleUrl);
     setAnalysis(null);
+    setAnalysisError(null);
+    setShowClippingMask(false);
     setPreviewLightFix(false);
     await runLocalPreScan(sampleUrl);
   };
@@ -116,6 +158,8 @@ export function PhotoAnalysisStudio({
       const compressed = await compressImageFile(file, 1200, 0.85);
       setImageDataUrl(compressed);
       setAnalysis(null);
+      setAnalysisError(null);
+      setShowClippingMask(false);
       setPreviewLightFix(false);
       await runLocalPreScan(compressed);
     } catch {
@@ -130,6 +174,7 @@ export function PhotoAnalysisStudio({
     }
 
     setAnalyzing(true);
+    setAnalysisError(null);
     try {
       let lightStats = localLight;
       let poseStats = localPose;
@@ -179,7 +224,9 @@ export function PhotoAnalysisStudio({
         await saveCloudSession(user.uid, session, false).catch(() => {});
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Photo analysis failed.', 'error');
+      const msg = err instanceof Error ? err.message : 'Photo analysis failed.';
+      setAnalysisError(msg);
+      showToast(msg, 'error');
     } finally {
       setAnalyzing(false);
     }
@@ -204,13 +251,13 @@ export function PhotoAnalysisStudio({
         <div>
           <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
             <ImagePlus className="h-3.5 w-3.5" />
-            Deep Multimodal Photo Coach
+            Analysis Lab · Optical &amp; AI Critique
           </span>
-          <h2 className="mt-2 font-display text-2xl font-bold theme-text-primary">
-            AI Photo Analysis
-          </h2>
+          <h1 className="mt-2 font-display text-2xl font-extrabold theme-text-primary sm:text-3xl">
+            Analysis Lab
+          </h1>
           <p className="mt-1 text-sm theme-text-secondary">
-            Upload any photo (or try a built-in sample) for lighting, headroom, camera angle, background clutter, and pose coaching.
+            Inspect 32-bin histogram, highlight/shadow clipping masks, color palette, tilt diagnostics, and optional Gemini vision coaching.
           </p>
         </div>
 
@@ -266,48 +313,88 @@ export function PhotoAnalysisStudio({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-1 border-t theme-border text-xs">
-          <span className="theme-text-muted">Try instant sample:</span>
-          {SAMPLE_PILLS.map((s) => (
+          <span className="theme-text-muted">Try curated sample:</span>
+          {CURATED_SHOWCASE_SAMPLES.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => loadSample(s.id)}
               className="theme-btn-secondary rounded-full px-3 py-1 text-[11px] font-medium"
             >
-              {s.label}
+              {s.title}
             </button>
           ))}
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
-        <div className="space-y-4 lg:col-span-5">
-          <div className="studio-card overflow-hidden rounded-2xl p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs theme-text-muted">
-              <span>Preview & Framing Grid</span>
-              <div className="flex items-center gap-1.5">
-                {imageDataUrl && (
+        <div className="space-y-4 lg:col-span-6">
+          <div className="studio-card overflow-hidden rounded-2xl p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs theme-text-muted">
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Composition overlay selector">
+                <Grid3X3 className="h-3.5 w-3.5 theme-text-accent mr-0.5" />
+                {LAB_OVERLAY_OPTIONS.map((opt) => (
                   <button
+                    key={opt.id}
                     type="button"
-                    onClick={() => setPreviewLightFix((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
-                      previewLightFix ? 'theme-pill-success' : 'theme-bg-subtle theme-text-muted'
+                    disabled={compareOriginal}
+                    onClick={() => setOverlayMode(opt.id)}
+                    aria-pressed={!compareOriginal && overlayMode === opt.id}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-medium transition disabled:opacity-45 ${
+                      !compareOriginal && overlayMode === opt.id
+                        ? 'theme-pill-accent'
+                        : 'theme-bg-subtle theme-text-muted hover:theme-text-primary'
                     }`}
                   >
-                    <Wand2 className="h-3 w-3" />
-                    {previewLightFix ? 'Exposure Fix Preview' : 'Preview Light Fix'}
+                    {opt.label}
                   </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {imageDataUrl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCompareOriginal((v) => !v)}
+                      aria-pressed={compareOriginal}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                        compareOriginal ? 'studio-gradient-cta' : 'theme-bg-subtle theme-text-secondary hover:theme-text-primary'
+                      }`}
+                    >
+                      <Eye className="h-3 w-3" />
+                      {compareOriginal ? 'Viewing Original' : 'Original'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={compareOriginal || !clippingMaskUrl}
+                      onClick={() => setShowClippingMask((v) => !v)}
+                      aria-pressed={!compareOriginal && showClippingMask}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-45 ${
+                        !compareOriginal && showClippingMask
+                          ? 'theme-pill-danger'
+                          : 'theme-bg-subtle theme-text-secondary hover:theme-text-primary'
+                      }`}
+                    >
+                      <Layers className="h-3 w-3" />
+                      Clipping Mask
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={compareOriginal}
+                      onClick={() => setPreviewLightFix((v) => !v)}
+                      aria-pressed={!compareOriginal && previewLightFix}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-45 ${
+                        !compareOriginal && previewLightFix ? 'theme-pill-success' : 'theme-bg-subtle theme-text-muted'
+                      }`}
+                    >
+                      <Wand2 className="h-3 w-3" />
+                      Light Preview
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowOverlayGrid((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
-                    showOverlayGrid ? 'theme-pill-accent' : 'theme-bg-subtle theme-text-muted'
-                  }`}
-                >
-                  <Grid3X3 className="h-3.5 w-3.5" />
-                  Grid
-                </button>
               </div>
             </div>
 
@@ -319,16 +406,35 @@ export function PhotoAnalysisStudio({
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.3 }}
                   src={imageDataUrl}
-                  alt="Uploaded for photography analysis"
-                  style={{ filter: getPreviewFilterStyle(), transition: 'filter 280ms ease' }}
+                  alt="Uploaded photograph under optical and composition review"
+                  style={{ filter: compareOriginal ? 'none' : getPreviewFilterStyle(), transition: 'filter 280ms ease' }}
                   className="max-h-[430px] w-full object-contain mx-auto"
                 />
-                {showOverlayGrid && !analyzing && (
+
+                <AnimatePresence>
+                  {!compareOriginal && showClippingMask && clippingMaskUrl && (
+                    <motion.img
+                      initial={effectiveReducedMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: 0.9 }}
+                      exit={effectiveReducedMotion ? undefined : { opacity: 0 }}
+                      transition={{ duration: effectiveReducedMotion ? 0.01 : 0.22 }}
+                      src={clippingMaskUrl}
+                      alt="Highlight red and shadow cyan clipping overlay mask"
+                      className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                    />
+                  )}
+                </AnimatePresence>
+
+                {!compareOriginal && overlayMode !== 'off' && !analyzing && (
                   <ViewfinderOverlays
-                    showGrid
+                    gridMode={overlayMode}
                     showPoseGhost={false}
                     showFocusBracket={false}
-                    horizonTiltDeg={localPose?.horizonTiltDeg}
+                    horizonTiltDeg={
+                      localPose && localPose.peopleCount > 0
+                        ? localPose.horizonTiltDeg
+                        : localEdges?.estimatedHorizonTiltDeg
+                    }
                     headroomPct={localPose?.headroomPct}
                   />
                 )}
@@ -368,53 +474,190 @@ export function PhotoAnalysisStudio({
                 <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
               </label>
             )}
+            {!compareOriginal && showClippingMask && (
+              <div className="flex items-center justify-between rounded-xl theme-bg-subtle px-3 py-1.5 text-[11px]">
+                <span className="text-rose-300 font-medium">Red = Clipped Highlights (&gt;246)</span>
+                <span className="text-cyan-300 font-medium">Cyan = Crushed Shadows (&lt;16)</span>
+              </div>
+            )}
+
+            {imageDataUrl && onSendToEditor && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t theme-border">
+                <span className="text-[11px] theme-text-muted">
+                  Ready to adjust exposure, white balance, or crop?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSendToEditor(imageDataUrl)}
+                  className="theme-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
+                >
+                  <Sliders className="h-3.5 w-3.5 theme-text-accent" />
+                  Open in Enhancer &amp; Color
+                </button>
+              </div>
+            )}
           </div>
 
           {localLight && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              className="studio-card rounded-2xl p-4 space-y-2.5 text-xs"
+              className="studio-card rounded-2xl p-4 space-y-4 text-xs"
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold theme-text-primary">Instant On-Device CV Pre-Scan</span>
+                <span className="font-semibold theme-text-primary flex items-center gap-1.5">
+                  <Activity className="h-4 w-4 text-teal-400" />
+                  32-Bin Luminance &amp; Optical Telemetry
+                </span>
                 <span className="theme-pill-success rounded-full px-2 py-0.5 text-[10px] font-semibold">
-                  Local · 0 API Cost
+                  On-Device · Instant
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl theme-bg-subtle p-2">
-                  <div className="text-[10px] theme-text-muted">Light Type</div>
-                  <div className="mt-0.5 font-medium theme-text-accent">{localLight.lightingType}</div>
+
+              {/* 32-Bin Luminance Histogram */}
+              <div className="rounded-xl theme-bg-subtle border theme-border p-3 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold theme-text-primary">Luminance Distribution (32 bins)</span>
+                  <span className="font-mono theme-text-accent">{localLight.lightingType}</span>
                 </div>
-                <div className="rounded-xl theme-bg-subtle p-2">
-                  <div className="text-[10px] theme-text-muted">Backlight Risk</div>
-                  <div className="mt-0.5 font-medium uppercase theme-text-primary">
-                    {localLight.backlightRisk}
+                <div className="flex h-16 items-end gap-[2px] pt-1" role="img" aria-label="32-bin luminance histogram">
+                  {(localLight.histogramBins32 || localLight.histogramBins).map((val, idx) => (
+                    <motion.div
+                      key={`${imageDataUrl}-${idx}`}
+                      initial={effectiveReducedMotion ? false : { scaleY: 0.08 }}
+                      animate={{ scaleY: 1 }}
+                      transition={{
+                        duration: effectiveReducedMotion ? 0.01 : 0.34,
+                        delay: effectiveReducedMotion ? 0 : idx * 0.01,
+                        ease: STUDIO_EASE,
+                      }}
+                      className="flex-1 rounded-t-[2px]"
+                      style={{
+                        height: `${Math.max(6, val)}%`,
+                        originY: 1,
+                        backgroundColor:
+                          idx <= 4
+                            ? '#38bdf8'
+                            : idx >= 27 && localLight.clippedHighlightsPct > 7
+                              ? '#fb7185'
+                              : idx >= 18
+                                ? '#f472b6'
+                                : '#a78bfa',
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex justify-between font-mono text-[10px] theme-text-muted">
+                  <span>Shadows ({localLight.crushedShadowsPct}% crush)</span>
+                  <span>Midtones ({localLight.brightness}/255)</span>
+                  <span>Highlights ({localLight.clippedHighlightsPct}% clip)</span>
+                </div>
+              </div>
+
+              {/* Optical Metric Tiles */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                <div className="rounded-xl theme-bg-subtle border theme-border p-2.5">
+                  <div className="text-[10px] theme-text-muted flex items-center justify-center gap-1">
+                    <Thermometer className="h-3 w-3 text-amber-400" />
+                    Color Temp
+                  </div>
+                  <div className="mt-1 font-mono font-bold theme-text-primary">
+                    ~{localLight.estimatedKelvin}K
                   </div>
                 </div>
-                <div className="rounded-xl theme-bg-subtle p-2">
-                  <div className="text-[10px] theme-text-muted">People / Crop</div>
-                  <div className="mt-0.5 font-medium theme-text-primary">
-                    {localPose
-                      ? `${localPose.peopleCount} · ${localPose.cropLevel.replace('_', ' ')}`
-                      : 'Scanning...'}
+                <div className="rounded-xl theme-bg-subtle border theme-border p-2.5">
+                  <div className="text-[10px] theme-text-muted">Highlight Clip</div>
+                  <div
+                    className={`mt-1 font-mono font-bold ${
+                      localLight.clippedHighlightsPct > 7 ? 'text-rose-400' : 'text-teal-300'
+                    }`}
+                  >
+                    {localLight.clippedHighlightsPct}%
                   </div>
                 </div>
+                <div className="rounded-xl theme-bg-subtle border theme-border p-2.5">
+                  <div className="text-[10px] theme-text-muted">
+                    {localPose && localPose.peopleCount > 0 ? 'Tilt / Headroom' : 'Horizon Tilt'}
+                  </div>
+                  <div className="mt-1 font-mono font-bold theme-text-primary">
+                    {localPose && localPose.peopleCount > 0
+                      ? `${localPose.horizonTiltDeg}° / ${localPose.headroomPct}%`
+                      : localEdges
+                        ? `${localEdges.estimatedHorizonTiltDeg}°`
+                        : '—'}
+                  </div>
+                </div>
+                <div className="rounded-xl theme-bg-subtle border theme-border p-2.5">
+                  <div className="text-[10px] theme-text-muted">Edge Cleanliness</div>
+                  <div className="mt-1 font-mono font-bold theme-text-accent">
+                    {localLight.backgroundClutterScore}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Dominant 5-Swatch Palette */}
+              {localLight.dominantPalette?.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold theme-text-primary">
+                    <Palette className="h-3.5 w-3.5 theme-text-accent" />
+                    Dominant Color Palette
+                  </div>
+                  <div className="grid grid-cols-5 gap-2">
+                    {localLight.dominantPalette.map((hex) => (
+                      <div key={hex} className="rounded-xl theme-bg-subtle border theme-border p-1.5 text-center">
+                        <div
+                          className="h-7 w-full rounded-lg border border-white/10"
+                          style={{ backgroundColor: hex }}
+                          aria-label={`Color swatch ${hex}`}
+                        />
+                        <div className="mt-1 font-mono text-[10px] theme-text-secondary">{hex}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Practical On-Device Next-Shot Guidance */}
+              <div className="rounded-xl theme-bg-subtle border theme-border p-3 space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider theme-text-accent">
+                  Practical Pixel &amp; Framing Cues
+                </div>
+                {localLight.advice.map((tip, i) => (
+                  <div key={`adv-${i}`} className="theme-text-secondary">• {tip}</div>
+                ))}
+                {localEdges && (
+                  <div className="theme-text-secondary">
+                    • <strong className="theme-text-primary">Edge &amp; Composition:</strong> {localEdges.subjectBalanceCue} (Edge density {localEdges.edgeDensityPct}%)
+                  </div>
+                )}
+                {(localPose?.peopleCount ? localPose.liveCues : []).map((cue, i) => (
+                  <div key={`pose-${i}`} className="theme-text-primary font-medium">• {cue}</div>
+                ))}
               </div>
             </motion.div>
           )}
         </div>
 
-        <div className="space-y-4 lg:col-span-7">
+        <div className="space-y-4 lg:col-span-6">
+          {analysisError && (
+            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200 space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                Cloud AI Critique Error
+              </div>
+              <p className="text-rose-200/85">{analysisError}</p>
+            </div>
+          )}
+
           {!analysis ? (
-            <div className="studio-card rounded-2xl p-8 text-center space-y-2">
+            <div className="studio-card rounded-2xl p-8 text-center space-y-3">
               <Sparkles className="h-8 w-8 theme-text-accent mx-auto" />
               <h3 className="text-base font-semibold theme-text-primary">
-                Ready for Personalized Coaching
+                Ready for Gemini Multimodal Coaching
               </h3>
               <p className="text-xs theme-text-muted max-w-md mx-auto leading-relaxed">
-                Click <strong>Analyze with AI Coach</strong> to receive lighting diagnostics, camera height & distance adjustments, background distraction checks, and natural pose ideas tailored to your skill level.
+                On-device telemetry (32-bin histogram, clipping mask, Kelvin estimate, palette &amp; tilt) runs immediately on load. Click{' '}
+                <strong>Analyze with AI Coach</strong> whenever you want Gemini to inspect the frame for lighting, background cleanup, and next-shot adjustments.
               </p>
             </div>
           ) : (

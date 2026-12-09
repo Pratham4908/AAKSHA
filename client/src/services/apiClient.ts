@@ -1,4 +1,5 @@
 import { auth } from '../config/firebase';
+import { getActiveStudioAuthToken } from '../utils/localAuthStore';
 import type {
   BeforeAfterResult,
   BestShotResult,
@@ -18,9 +19,14 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     try {
       const token = await auth.currentUser.getIdToken();
       headers.Authorization = `Bearer ${token}`;
+      return headers;
     } catch {
-      // Guest fallback if token refresh fails
+      // Fallback to studio token or guest mode
     }
+  }
+  const studioToken = getActiveStudioAuthToken();
+  if (studioToken) {
+    headers.Authorization = `Bearer ${studioToken}`;
   }
   return headers;
 }

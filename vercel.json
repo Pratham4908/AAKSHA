@@ -14,7 +14,7 @@
       "destination": "/api/index.ts"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|assets/|wasm/|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

@@ -26,6 +26,14 @@ import {
   buildPhotoAnalysisPrompt,
 } from '../prompts/photographyPrompts.js';
 import { generateStructuredCoaching } from '../services/geminiService.js';
+import {
+  buildFallbackBeforeAfter,
+  buildFallbackBestShot,
+  buildFallbackCustomPoses,
+  buildFallbackLearnFeedback,
+  buildFallbackLiveHint,
+  buildFallbackPhotoAnalysis,
+} from '../services/localCoachFallback.js';
 
 export const coachRouter = Router();
 
@@ -72,6 +80,7 @@ coachRouter.post('/analyze-photo', async (req, res) => {
       images: [img],
       responseSchema: photoAnalysisJsonSchema,
       zodSchema: photoAnalysisZodSchema,
+      fallback: () => buildFallbackPhotoAnalysis(parsed.data.context, parsed.data.telemetry),
     });
     res.json({ analysis: data, modelUsed });
   } catch (err) {
@@ -104,6 +113,7 @@ coachRouter.post('/live-hint', async (req, res) => {
       responseSchema: liveHintJsonSchema,
       zodSchema: liveHintZodSchema,
       temperature: 0.25,
+      fallback: () => buildFallbackLiveHint(parsed.data.context, parsed.data.telemetry),
     });
     res.json({ hint: data, modelUsed });
   } catch (err) {
@@ -131,6 +141,7 @@ coachRouter.post('/compare-shots', async (req, res) => {
       images: imgs,
       responseSchema: bestShotJsonSchema,
       zodSchema: bestShotZodSchema,
+      fallback: () => buildFallbackBestShot(parsed.data.context, imgs),
     });
     res.json({ result: data, modelUsed });
   } catch (err) {
@@ -160,6 +171,7 @@ coachRouter.post('/before-after', async (req, res) => {
       images: [before, after],
       responseSchema: beforeAfterJsonSchema,
       zodSchema: beforeAfterZodSchema,
+      fallback: () => buildFallbackBeforeAfter(parsed.data.context, before, after),
     });
     res.json({ result: data, modelUsed });
   } catch (err) {
@@ -200,6 +212,13 @@ coachRouter.post('/poses', async (req, res) => {
       responseSchema: customPosesJsonSchema,
       zodSchema: customPosesZodSchema,
       temperature: 0.55,
+      fallback: () =>
+        buildFallbackCustomPoses({
+          category: parsed.data.category,
+          locationOrSetting: parsed.data.locationOrSetting,
+          groupSize: parsed.data.groupSize,
+          mood: parsed.data.mood,
+        }),
     });
     res.json({ result: data, modelUsed });
   } catch (err) {
@@ -232,6 +251,7 @@ coachRouter.post('/learn-feedback', async (req, res) => {
       images: [img],
       responseSchema: learnFeedbackJsonSchema,
       zodSchema: learnFeedbackZodSchema,
+      fallback: () => buildFallbackLearnFeedback(parsed.data.context, parsed.data.lesson, img),
     });
     res.json({ result: data, modelUsed });
   } catch (err) {

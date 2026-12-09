@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertCircle,
   Award,
   Camera,
   CameraOff,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
   Download,
   FlipHorizontal2,
   Grid3X3,
+  ImagePlus,
   Mic,
   MicOff,
   Sparkles,
@@ -17,7 +22,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
+import { STUDIO_EASE } from '../../utils/motion';
 import { apiClient, buildUserCoachContext } from '../../services/apiClient';
 import { drawPoseSkeletons, getVideoPoseLandmarker } from '../../services/mediapipeService';
 import { saveCloudSession } from '../../services/firestoreService';
@@ -26,6 +33,7 @@ import type {
   LightingTelemetry,
   LiveHintResult,
   PoseGeometryTelemetry,
+  StudioShootMode,
 } from '../../types';
 import { captureVideoFrameDataUrl, createSmallThumbnail } from '../../utils/imageHelpers';
 import { analyzeImagePixels, extractImageDataFromSource } from '../../utils/lightingAnalyzer';
@@ -49,13 +57,62 @@ interface LiveCameraCoachProps {
   onRequestMicPermission: (cb: () => void) => void;
 }
 
-const GRID_CYCLE: CompositionGridMode[] = ['thirds', 'golden_spiral', 'center', 'off'];
+const GRID_OPTIONS: CompositionGridMode[] = ['thirds', 'golden_spiral', 'crosshair', 'off'];
 const GRID_LABELS: Record<CompositionGridMode, string> = {
   thirds: 'Thirds',
-  golden_spiral: 'Golden Ratio',
+  golden_spiral: 'Golden Spiral',
+  crosshair: 'Crosshair',
   center: 'Center',
-  off: 'Grid Off',
+  off: 'No Grid',
 };
+
+const STUDIO_MODES: Array<{
+  id: StudioShootMode;
+  label: string;
+  tip: string;
+  defaultGrid: CompositionGridMode;
+  poseFilter?: PoseTemplate['category'];
+}> = [
+  {
+    id: 'portrait',
+    label: 'Portrait',
+    tip: 'Place near eye line on upper third; keep 8–15% headroom and turn 45° toward soft window light.',
+    defaultGrid: 'thirds',
+    poseFilter: 'portrait',
+  },
+  {
+    id: 'street',
+    label: 'Street',
+    tip: 'Watch background edges for clutter and poles behind heads; anchor moving subjects along leading lines.',
+    defaultGrid: 'thirds',
+    poseFilter: 'full_body',
+  },
+  {
+    id: 'architecture',
+    label: 'Architecture',
+    tip: 'Use crosshair + tilt meter to hold horizon within ±2° so vertical facades stay plumb and symmetrical.',
+    defaultGrid: 'crosshair',
+  },
+  {
+    id: 'landscape',
+    label: 'Landscape',
+    tip: 'Anchor foreground and horizon along Golden Spiral intersections; watch highlight clipping in bright skies.',
+    defaultGrid: 'golden_spiral',
+  },
+  {
+    id: 'macro',
+    label: 'Macro',
+    tip: 'Click to lock focus near textures, steady elbows close to ribs, and watch harsh specular highlights.',
+    defaultGrid: 'crosshair',
+  },
+  {
+    id: 'group',
+    label: 'Group',
+    tip: 'Arrange eye heights in gentle triangles at balanced distance so edge faces do not stretch.',
+    defaultGrid: 'thirds',
+    poseFilter: 'group',
+  },
+];
 
 export function LiveCameraCoach({
   selectedPoseId,
@@ -65,11 +122,14 @@ export function LiveCameraCoach({
   onRequestMicPermission,
 }: LiveCameraCoachProps) {
   const { user, preferences, updatePreferences } = useAuth();
+  const { effectiveReducedMotion } = useTheme();
   const { showToast } = useToast();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const uploadFallbackInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastLightScanRef = useRef<number>(0);
   const lastVideoTimeRef = useRef<number>(-1);
@@ -78,7 +138,9 @@ export function LiveCameraCoach({
   const lastAutoSnapAtRef = useRef<number>(0);
 
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [studioMode, setStudioMode] = useState<StudioShootMode>('portrait');
   const [mediapipeState, setMediapipeState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [activePose, setActivePose] = useState<PoseTemplate>(
     () => POSE_TEMPLATES.find((p) => p.id === selectedPoseId) || POSE_TEMPLATES[2]
@@ -92,7 +154,10 @@ export function LiveCameraCoach({
   const [lighting, setLighting] = useState<LightingTelemetry | null>(null);
   const [poseTelemetry, setPoseTelemetry] = useState<PoseGeometryTelemetry | null>(null);
   const [geminiHint, setGeminiHint] = useState<LiveHintResult | null>(null);
+  const [geminiError, setGeminiError] = useState<string | null>(null);
   const [geminiBusy, setGeminiBusy] = useState(false);
+  const [focusPoint, setFocusPoint] = useState<{ x: number; y: number; modeLabel?: string } | null>(null);
+  const [posePanelOpen, setPosePanelOpen] = useState(true);
 
   const [timerSec, setTimerSec] = useState<0 | 3>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -122,6 +187,7 @@ export function LiveCameraCoach({
     setCameraActive(false);
     setVoiceCmdActive(false);
     setAutoSnapEnabled(false);
+    setFocusPoint(null);
     speechCoach.stop();
   }, []);
 
@@ -134,6 +200,10 @@ export function LiveCameraCoach({
   const startCameraStream = useCallback(
     async (mode: 'user' | 'environment') => {
       try {
+        setCameraError(null);
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('This browser or insecure context does not expose camera capture APIs.');
+        }
         if (streamRef.current) {
           streamRef.current.getTracks().forEach((t) => t.stop());
         }
@@ -166,6 +236,7 @@ export function LiveCameraCoach({
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'Camera permission denied or device unavailable.';
+        setCameraError(msg);
         showToast(msg, 'error');
         setCameraActive(false);
       }
@@ -191,11 +262,64 @@ export function LiveCameraCoach({
     }
   };
 
-  const cycleGridMode = () => {
-    const idx = GRID_CYCLE.indexOf(gridMode);
-    const next = GRID_CYCLE[(idx + 1) % GRID_CYCLE.length];
+  const selectGridMode = (next: CompositionGridMode) => {
     setGridMode(next);
     updatePreferences({ showGridOverlay: next !== 'off' });
+  };
+
+  const handleSelectStudioMode = (modeId: StudioShootMode) => {
+    setStudioMode(modeId);
+    const meta = STUDIO_MODES.find((m) => m.id === modeId);
+    if (meta) {
+      selectGridMode(meta.defaultGrid);
+      if (meta.poseFilter) {
+        const match = POSE_TEMPLATES.find((p) => p.category === meta.poseFilter);
+        if (match) setActivePose(match);
+      }
+    }
+  };
+
+  const handleViewfinderClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!cameraActive) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.max(0.08, Math.min(0.92, (e.clientY - rect.top) / Math.max(1, rect.height)));
+
+    let modeLabel = 'AF Reference';
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (track && typeof track.applyConstraints === 'function') {
+      try {
+        const caps = (track.getCapabilities ? track.getCapabilities() : {}) as Record<string, unknown>;
+        if ('focusMode' in caps || 'pointsOfInterest' in caps) {
+          await track.applyConstraints({
+            advanced: [{ pointsOfInterest: [{ x: nx, y: ny }] } as MediaTrackConstraintSet],
+          });
+          modeLabel = 'AF Locked';
+        } else {
+          modeLabel = 'Meter Ref';
+        }
+      } catch {
+        modeLabel = 'Meter Ref';
+      }
+    }
+
+    setFocusPoint({ x: nx, y: ny, modeLabel });
+    if (focusTimerRef.current) {
+      window.clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = window.setTimeout(() => {
+      setFocusPoint(null);
+    }, 3000);
+  };
+
+  const handleUploadFallbackPhoto = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onSendToDeepAnalysis(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   useEffect(() => {
@@ -295,9 +419,17 @@ export function LiveCameraCoach({
 
     try {
       const thumb = preferences.saveLocalThumbnails ? await createSmallThumbnail(dataUrl) : undefined;
-      const techScore = Math.round(
-        ((lighting?.lightingScore ?? 75) + (poseTelemetry?.framingScore ?? 75)) / 2
-      );
+      let activeLight = lighting;
+      if (!activeLight && videoRef.current) {
+        const px = extractImageDataFromSource(videoRef.current, 160, 120);
+        if (px) activeLight = analyzeImagePixels(px);
+      }
+      const lightMetric = activeLight?.lightingScore ?? null;
+      const frameMetric = poseTelemetry?.framingScore ?? activeLight?.backgroundClutterScore ?? null;
+      const techScore =
+        lightMetric !== null && frameMetric !== null
+          ? Math.round((lightMetric + frameMetric) / 2)
+          : lightMetric ?? frameMetric ?? 0;
       const session = {
         id: `cap-${Date.now()}`,
         createdAt: Date.now(),
@@ -305,8 +437,8 @@ export function LiveCameraCoach({
         title: `Live Capture · ${activePose.name}`,
         category: activePose.category,
         technicalScore: techScore,
-        summary: poseTelemetry?.liveCues[0] || lighting?.advice[0] || 'Captured with Live Camera Coach.',
-        topTips: [...(lighting?.advice || []), ...(poseTelemetry?.liveCues || [])].slice(0, 3),
+        summary: poseTelemetry?.liveCues[0] || activeLight?.advice[0] || 'Captured with Live Camera Coach.',
+        topTips: [...(activeLight?.advice || []), ...(poseTelemetry?.liveCues || [])].slice(0, 3),
         thumbnailDataUrl: thumb,
       };
       await saveLocalSession(session);
@@ -383,12 +515,14 @@ export function LiveCameraCoach({
     if (!snap) return;
 
     lastGeminiHintAtRef.current = now;
+    setGeminiError(null);
     setGeminiBusy(true);
     try {
       const { hint } = await apiClient.getLiveHint({
         imageDataUrl: snap,
-        context: buildUserCoachContext(preferences, activePose.category, activePose.name),
+        context: buildUserCoachContext(preferences, studioMode, activePose.name),
         telemetry: {
+          studioMode,
           brightness: lighting?.brightness,
           backlightRisk: lighting?.backlightRisk,
           lightingType: lighting?.lightingType,
@@ -404,11 +538,13 @@ export function LiveCameraCoach({
         speechCoach.speak(hint.primaryCue, { force: true });
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Live AI hint unavailable.', 'error');
+      const message = err instanceof Error ? err.message : 'Live AI hint unavailable.';
+      setGeminiError(message);
+      showToast(message, 'error');
     } finally {
       setGeminiBusy(false);
     }
-  }, [cameraActive, facingMode, preferences, activePose, lighting, poseTelemetry, showToast]);
+  }, [cameraActive, facingMode, preferences, studioMode, activePose, lighting, poseTelemetry, showToast]);
 
   useEffect(() => {
     if (!voiceCmdActive || !cameraActive) return;
@@ -441,9 +577,16 @@ export function LiveCameraCoach({
     onRequestMicPermission(() => setVoiceCmdActive(true));
   };
 
-  const overallLiveScore = Math.round(
-    ((lighting?.lightingScore ?? 75) + (poseTelemetry?.framingScore ?? 75)) / 2
-  );
+  const lightingScoreLive = cameraActive && lighting ? lighting.lightingScore : null;
+  const framingScoreLive = cameraActive
+    ? poseTelemetry
+      ? poseTelemetry.framingScore
+      : lighting?.backgroundClutterScore ?? null
+    : null;
+  const overallLiveScore =
+    lightingScoreLive !== null && framingScoreLive !== null
+      ? Math.round((lightingScoreLive + framingScoreLive) / 2)
+      : lightingScoreLive ?? framingScoreLive ?? null;
   const primaryCueText = poseTelemetry?.liveCues[0] || lighting?.advice[0] || '';
 
   return (
@@ -504,10 +647,52 @@ export function LiveCameraCoach({
         </div>
       </div>
 
+      {/* Shooting Mode Selector Strip */}
+      <div className="studio-card rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Camera shooting mode">
+          {STUDIO_MODES.map((mode) => {
+            const active = studioMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => handleSelectStudioMode(mode.id)}
+                aria-pressed={active}
+                className={`relative rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'text-white'
+                    : 'theme-bg-subtle border theme-border theme-text-secondary hover:theme-text-primary'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={effectiveReducedMotion ? undefined : 'camera-shoot-mode'}
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="studio-gradient-cta absolute inset-0 rounded-xl shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{mode.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="text-[11px] theme-text-secondary max-w-md">
+          <span className="font-semibold theme-text-accent">Mode cue:</span>{' '}
+          {STUDIO_MODES.find((m) => m.id === studioMode)?.tip}
+        </div>
+      </div>
+
       {/* Main Studio Grid */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
         <div className="space-y-3 lg:col-span-8">
-          <div className="studio-card relative overflow-hidden rounded-3xl bg-[#06080d] aspect-[4/3] sm:aspect-video flex items-center justify-center">
+          <div
+            onClick={handleViewfinderClick}
+            role={cameraActive ? 'region' : undefined}
+            aria-label={cameraActive ? 'Live viewfinder canvas, click to place focus reticle' : undefined}
+            className={`studio-card relative overflow-hidden rounded-3xl bg-[#06080d] aspect-[4/3] sm:aspect-video flex items-center justify-center ${
+              cameraActive ? 'cursor-crosshair' : ''
+            }`}
+          >
             <motion.video
               ref={videoRef}
               playsInline
@@ -534,6 +719,7 @@ export function LiveCameraCoach({
                 horizonTiltDeg={poseTelemetry?.horizonTiltDeg}
                 headroomPct={poseTelemetry?.headroomPct}
                 readyToShoot={poseTelemetry?.readyToShoot}
+                focusPoint={focusPoint}
               />
             )}
 
@@ -602,10 +788,10 @@ export function LiveCameraCoach({
 
             {!cameraActive && (
               <div
-                className="absolute inset-0 flex items-center justify-center p-8 text-center"
+                className="absolute inset-0 flex items-center justify-center p-6 sm:p-8 text-center"
                 style={{ backgroundColor: 'var(--bg-surface-elevated)' }}
               >
-                <div className="space-y-4 max-w-md">
+                <div className="space-y-4 max-w-lg">
                   <motion.div
                     initial={{ scale: 0.92, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
@@ -616,22 +802,62 @@ export function LiveCameraCoach({
                       border: '1px solid var(--accent-border)',
                     }}
                   >
-                    <Camera className="h-8 w-8" />
+                    {cameraError ? <CameraOff className="h-8 w-8 text-rose-400" /> : <Camera className="h-8 w-8" />}
                   </motion.div>
+
                   <div>
-                    <h3 className="text-lg font-bold theme-text-primary">Your Real-Time Viewfinder Coach</h3>
+                    <h3 className="text-lg font-bold theme-text-primary">
+                      {cameraError ? 'Camera Access Unavailable' : 'Your Real-Time Viewfinder Coach'}
+                    </h3>
                     <p className="mt-1.5 text-xs leading-relaxed theme-text-secondary">
-                      AAKSHA overlays a live ghost pose silhouette, Rule-of-Thirds & Golden Spiral grids, live histogram, backlight detector, and group alignment cues before you tap capture.
+                      {cameraError
+                        ? 'Your camera permission was blocked or no webcam was detected. Video preview stays strictly on your device until you explicitly ask AI Coach to inspect a single snapshot.'
+                        : 'Camera stream starts only after you press Enable Camera. AAKSHA overlays MediaPipe pose skeletons, Thirds/Golden Spiral/Crosshair grids, horizon tilt, and click-to-focus telemetry on-device.'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleCamera}
-                    className="theme-btn-primary inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm"
-                  >
-                    <Camera className="h-4 w-4" />
-                    Enable Camera & Start Coaching
-                  </button>
+
+                  {cameraError && (
+                    <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-left text-[11px] text-rose-200 space-y-1">
+                      <div className="font-semibold flex items-center gap-1.5">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        {cameraError}
+                      </div>
+                      <p className="text-rose-200/85">
+                        Fix: Click the camera lock icon in your browser address bar to Allow Camera, verify another app isn&apos;t holding the webcam, or upload an image directly below.
+                      </p>
+                    </div>
+                  )}
+
+                  <input
+                    ref={uploadFallbackInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadFallbackPhoto(f);
+                    }}
+                  />
+
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleCamera}
+                      className="studio-gradient-cta inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold shadow-md"
+                    >
+                      <Camera className="h-4 w-4" />
+                      {cameraError ? 'Retry Camera Access' : 'Enable Camera & Start Coaching'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => uploadFallbackInputRef.current?.click()}
+                      className="theme-btn-secondary inline-flex items-center gap-1.5 rounded-2xl px-4 py-3 text-xs font-semibold"
+                    >
+                      <ImagePlus className="h-4 w-4 theme-text-accent" />
+                      Upload Photo Instead
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -649,16 +875,32 @@ export function LiveCameraCoach({
                 {facingMode === 'user' ? 'Front' : 'Rear'}
               </button>
 
-              <button
-                type="button"
-                onClick={cycleGridMode}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                  gridMode !== 'off' ? 'theme-pill-accent' : 'theme-btn-secondary theme-text-muted'
-                }`}
-              >
-                <Grid3X3 className="h-3.5 w-3.5" />
-                {GRID_LABELS[gridMode]}
-              </button>
+              <div className="inline-flex items-center gap-1 rounded-xl theme-bg-subtle border theme-border p-1" role="group" aria-label="Viewfinder grid overlay">
+                <Grid3X3 className="ml-1.5 mr-0.5 h-3.5 w-3.5 theme-text-accent" />
+                {GRID_OPTIONS.map((opt) => {
+                  const selected = gridMode === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => selectGridMode(opt)}
+                      aria-pressed={selected}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                        selected ? 'theme-pill-accent' : 'theme-text-muted hover:theme-text-primary'
+                      }`}
+                    >
+                      {GRID_LABELS[opt]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {focusPoint && (
+                <span className="inline-flex items-center gap-1 rounded-xl bg-teal-500/15 border border-teal-400/30 px-2.5 py-1.5 text-[11px] font-mono text-teal-200">
+                  <Crosshair className="h-3 w-3" />
+                  {focusPoint.modeLabel}
+                </span>
+              )}
 
               <button
                 type="button"
@@ -770,9 +1012,28 @@ export function LiveCameraCoach({
 
             <div className="grid grid-cols-3 gap-2">
               <ScoreRing score={overallLiveScore} label="Readiness" size="sm" />
-              <ScoreRing score={lighting?.lightingScore ?? 75} label="Lighting" size="sm" />
-              <ScoreRing score={poseTelemetry?.framingScore ?? 75} label="Framing" size="sm" />
+              <ScoreRing score={lightingScoreLive} label="Lighting" size="sm" />
+              <ScoreRing score={framingScoreLive} label="Framing" size="sm" />
             </div>
+
+            {cameraActive && lighting && (
+              <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                <div className="rounded-lg theme-bg-subtle border theme-border px-2 py-1">
+                  <span className="theme-text-muted block">Temp</span>
+                  <span className="font-mono font-bold theme-text-primary">~{lighting.estimatedKelvin}K</span>
+                </div>
+                <div className="rounded-lg theme-bg-subtle border theme-border px-2 py-1">
+                  <span className="theme-text-muted block">Hi Clip</span>
+                  <span className={`font-mono font-bold ${lighting.clippedHighlightsPct > 7 ? 'text-rose-400' : 'text-teal-300'}`}>
+                    {lighting.clippedHighlightsPct}%
+                  </span>
+                </div>
+                <div className="rounded-lg theme-bg-subtle border theme-border px-2 py-1">
+                  <span className="theme-text-muted block">Sh Crush</span>
+                  <span className="font-mono font-bold theme-text-primary">{lighting.crushedShadowsPct}%</span>
+                </div>
+              </div>
+            )}
 
             {/* Live Luminance Exposure Histogram */}
             {cameraActive && lighting?.histogramBins && (
@@ -841,18 +1102,63 @@ export function LiveCameraCoach({
               )}
             </div>
 
-            <div className="rounded-2xl theme-bg-subtle border theme-border p-3.5 text-xs space-y-1.5">
-              <div className="font-semibold theme-text-primary">{activePose.name}</div>
-              <div className="theme-text-accent text-[11px] font-medium">
-                {activePose.targetCameraAngle}
-              </div>
-              {activePose.steps.map((s, idx) => (
-                <div key={idx} className="theme-text-secondary text-[11px]">
-                  {idx + 1}. {s}
+            <div className="rounded-2xl theme-bg-subtle border theme-border p-3.5 text-xs space-y-2">
+              <button
+                type="button"
+                onClick={() => setPosePanelOpen((open) => !open)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+                aria-expanded={posePanelOpen}
+              >
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider theme-text-accent">
+                    Practical Pose-Cue Panel
+                  </div>
+                  <div className="font-semibold theme-text-primary">{activePose.name}</div>
                 </div>
-              ))}
+                {posePanelOpen ? (
+                  <ChevronUp className="h-4 w-4 theme-text-muted" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 theme-text-muted" />
+                )}
+              </button>
+
+              <AnimatePresence initial={false}>
+                {posePanelOpen && (
+                  <motion.div
+                    initial={effectiveReducedMotion ? false : { height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={effectiveReducedMotion ? undefined : { height: 0, opacity: 0 }}
+                    transition={{ duration: effectiveReducedMotion ? 0.01 : 0.2, ease: STUDIO_EASE }}
+                    className="overflow-hidden space-y-1.5 pt-1 border-t theme-border"
+                  >
+                    <div className="theme-text-accent text-[11px] font-medium">
+                      {activePose.targetCameraAngle}
+                    </div>
+                    {activePose.steps.map((s, idx) => (
+                      <div key={idx} className="theme-text-secondary text-[11px]">
+                        {idx + 1}. {s}
+                      </div>
+                    ))}
+                    {activePose.whyItWorks && (
+                      <div className="rounded-lg bg-teal-500/10 px-2.5 py-1.5 text-[11px] text-teal-200">
+                        Why it works: {activePose.whyItWorks}
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
+
+          {geminiError && (
+            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200 space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                Cloud AI Snapshot Check Failed
+              </div>
+              <p className="text-rose-200/85">{geminiError}</p>
+            </div>
+          )}
 
           {geminiHint && (
             <motion.div

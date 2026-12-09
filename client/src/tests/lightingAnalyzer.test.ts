@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeImagePixels } from '../utils/lightingAnalyzer';
+import { analyzeCompositionEdges, analyzeImagePixels } from '../utils/lightingAnalyzer';
 
 function createSyntheticImageData(
   width: number,
@@ -53,6 +53,21 @@ describe('analyzeImagePixels', () => {
     expect(res.lightingScore).toBeGreaterThanOrEqual(80);
     expect(res.backgroundClutterScore).toBeGreaterThanOrEqual(85);
     expect(res.histogramBins).toHaveLength(16);
+    expect(res.histogramBins32).toHaveLength(32);
+    expect(res.estimatedKelvin).toBeGreaterThanOrEqual(2800);
+    expect(res.estimatedKelvin).toBeLessThanOrEqual(8500);
+    expect(res.dominantPalette.length).toBeGreaterThan(0);
     expect(Math.max(...res.histogramBins)).toBe(100);
+  });
+
+  it('estimates pixel horizon tilt and edge density for non-portrait scenes', () => {
+    const horizon = createSyntheticImageData(48, 36, (x, y) => {
+      // Slightly tilted horizon line
+      return y > 18 + Math.round((x - 24) * 0.08) ? [45, 55, 42] : [205, 220, 238];
+    });
+    const diag = analyzeCompositionEdges(horizon);
+    expect(Math.abs(diag.estimatedHorizonTiltDeg)).toBeLessThanOrEqual(15);
+    expect(diag.edgeDensityPct).toBeGreaterThan(0);
+    expect(diag.subjectBalanceCue.length).toBeGreaterThan(10);
   });
 });

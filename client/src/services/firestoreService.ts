@@ -9,12 +9,16 @@ import {
   query,
   setDoc,
 } from 'firebase/firestore';
-import { db } from '../config/firebase';
+import { auth, db } from '../config/firebase';
 import type { CoachingSessionRecord, UserPreferences } from '../types';
 import { DEFAULT_USER_PREFERENCES } from '../types';
 
+function canAccessFirestoreForUid(uid: string): boolean {
+  return Boolean(db && auth?.currentUser && auth.currentUser.uid === uid);
+}
+
 export async function loadCloudPreferences(uid: string): Promise<UserPreferences | null> {
-  if (!db) return null;
+  if (!db || !canAccessFirestoreForUid(uid)) return null;
   const ref = doc(db, 'users', uid, 'preferences', 'coach');
   const snap = await getDoc(ref);
   if (!snap.exists()) return null;
@@ -22,7 +26,7 @@ export async function loadCloudPreferences(uid: string): Promise<UserPreferences
 }
 
 export async function saveCloudPreferences(uid: string, prefs: UserPreferences): Promise<void> {
-  if (!db) return;
+  if (!db || !canAccessFirestoreForUid(uid)) return;
   const ref = doc(db, 'users', uid, 'preferences', 'coach');
   await setDoc(
     ref,
@@ -44,7 +48,7 @@ export async function saveCloudSession(
   record: CoachingSessionRecord,
   includeThumbnail = false
 ): Promise<void> {
-  if (!db) return;
+  if (!db || !canAccessFirestoreForUid(uid)) return;
   const ref = doc(db, 'users', uid, 'sessions', record.id);
   const payload: Record<string, unknown> = {
     id: record.id,
@@ -63,7 +67,7 @@ export async function saveCloudSession(
 }
 
 export async function listCloudSessions(uid: string, maxItems = 40): Promise<CoachingSessionRecord[]> {
-  if (!db) return [];
+  if (!db || !canAccessFirestoreForUid(uid)) return [];
   const colRef = collection(db, 'users', uid, 'sessions');
   const q = query(colRef, orderBy('createdAt', 'desc'), limit(maxItems));
   const snap = await getDocs(q);
@@ -71,6 +75,6 @@ export async function listCloudSessions(uid: string, maxItems = 40): Promise<Coa
 }
 
 export async function deleteCloudSession(uid: string, sessionId: string): Promise<void> {
-  if (!db) return;
+  if (!db || !canAccessFirestoreForUid(uid)) return;
   await deleteDoc(doc(db, 'users', uid, 'sessions', sessionId));
 }

@@ -21,7 +21,7 @@ export function SessionHistory() {
       const local = await listLocalSessions();
       let merged = [...local];
 
-      if (user && firebaseEnabled) {
+      if (user?.provider === 'firebase' && firebaseEnabled) {
         try {
           const cloud = await listCloudSessions(user.uid);
           const map = new Map<string, CoachingSessionRecord>();
@@ -47,7 +47,7 @@ export function SessionHistory() {
 
   const handleDelete = async (id: string) => {
     await deleteLocalSession(id);
-    if (user && firebaseEnabled) {
+    if (user?.provider === 'firebase' && firebaseEnabled) {
       await deleteCloudSession(user.uid, id).catch(() => {});
     }
     setSessions((prev) => prev.filter((s) => s.id !== id));
@@ -76,10 +76,15 @@ export function SessionHistory() {
             Saved Coaching Sessions
           </h2>
           <p className="mt-1 text-sm theme-text-secondary flex items-center gap-2">
-            {user ? (
+            {user?.provider === 'firebase' && firebaseEnabled ? (
               <>
                 <Cloud className="h-3.5 w-3.5 theme-text-success" />
-                Private cloud coaching notes + local thumbnails
+                Private Firebase cloud notes + local thumbnails
+              </>
+            ) : user ? (
+              <>
+                <HardDrive className="h-3.5 w-3.5 theme-text-accent" />
+                Isolated to your AAKSHA Studio account ({user.displayName || user.email}) on this device
               </>
             ) : (
               <>

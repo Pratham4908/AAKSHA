@@ -1,0 +1,186 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { AuthenticatedRequest } from '../middleware/auth.js';
+import {
+  changeStudioUserPassword,
+  deleteStudioUser,
+  getStudioUserById,
+  loginStudioUser,
+  registerStudioUser,
+  updateStudioUserName,
+  upsertOtpStudioUser,
+} from '../services/localAuthService.js';
+import { issueOtpChallenge, verifyOtpChallenge } from '../services/otpService.js';
+
+export const authRouter = Router();
+
+const otpSendSchema = z.object({
+  channel: z.enum(['email', 'phone']),
+  target: z.string().trim().min(4).max(160),
+});
+
+const otpVerifySchema = z.object({
+  challengeToken: z.string().min(12).max(2048),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+  target: z.string().trim().optional(),
+  displayName: z.string().trim().max(60).optional(),
+});
+
+const registerSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  email: z.string().trim().email().max(160),
+  password: z.string().min(6).max(128),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email().max(160),
+  password: z.string().min(6).max(128),
+});
+
+const renameSchema = z.object({
+  displayName: z.string().trim().min(1).max(60),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(6).max(128),
+  newPassword: z.string().min(6).max(128),
+});
+
+authRouter.post('/otp/send', async (req, res) => {
+  const parsed = otpSendSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Valid email or mobile number required.' });
+    return;
+  }
+
+  try {
+    const result = await issueOtpChallenge(parsed.data);
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to send verification code.';
+    const status = /wait \d+s/i.test(message) ? 429 : 400;
+    res.status(status).json({ error: message });
+  }
+});
+
+authRouter.post('/otp/verify', (req, res) => {
+  const parsed = otpVerifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid verification payload.' });
+    return;
+  }
+
+  try {
+    const verified = verifyOtpChallenge({
+      challengeToken: parsed.data.challengeToken,
+      code: parsed.data.code,
+      target: parsed.data.target,
+    });
+    const session = upsertOtpStudioUser({
+      channel: verified.channel,
+      target: verified.target,
+      displayName: parsed.data.displayName,
+    });
+    res.json(session);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Verification failed.';
+    const status = /too many|locked/i.test(message) ? 429 : 401;
+    res.status(status).json({ error: message });
+  }
+});
+
+authRouter.post('/register', (req, res) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Valid name, email, and 6+ char password required.' });
+    return;
+  }
+
+  try {
+    const session = registerStudioUser(parsed.data);
+    res.status(201).json(session);
+  } catch (err) {
+    res.status(409).json({ error: err instanceof Error ? err.message : 'Unable to create account.' });
+  }
+});
+
+authRouter.post('/login', (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid email and password required.' });
+    return;
+  }
+
+  try {
+    const session = loginStudioUser(parsed.data);
+    res.json(session);
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : 'Invalid credentials.' });
+  }
+});
+
+authRouter.get('/me', (req: AuthenticatedRequest, res) => {
+  if (!req.userId) {
+    res.status(401).json({ error: 'Not authenticated.' });
+    return;
+  }
+  const user = getStudioUserById(req.userId);
+  if (!user) {
+    res.status(404).json({ error: 'Studio account record not found on this instance.' });
+    return;
+  }
+  res.json({ user });
+});
+
+authRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
+  if (!req.userId) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const parsed = renameSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Display name must be between 1 and 60 characters.' });
+    return;
+  }
+  const updated = updateStudioUserName(req.userId, parsed.data.displayName);
+  if (!updated) {
+    res.status(404).json({ error: 'Studio account not found.' });
+    return;
+  }
+  res.json(updated);
+});
+
+authRouter.post('/change-password', (req: AuthenticatedRequest, res) => {
+  if (!req.userId) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Both current and new 6+ character passwords are required.' });
+    return;
+  }
+  try {
+    const ok = changeStudioUserPassword(
+      req.userId,
+      parsed.data.currentPassword,
+      parsed.data.newPassword,
+    );
+    if (!ok) {
+      res.status(404).json({ error: 'Studio account not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : 'Password update failed.' });
+  }
+});
+
+authRouter.delete('/account', (req: AuthenticatedRequest, res) => {
+  if (!req.userId) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const deleted = deleteStudioUser(req.userId);
+  res.json({ deleted });
+});
