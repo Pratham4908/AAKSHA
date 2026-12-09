@@ -4,7 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/index.js';
 import { verifyStudioJwt } from '../src/services/localAuthService.js';
-import { setOtpTestTransportForTests } from '../src/services/otpService.js';
+import { getOtpDeliveryCapabilities, setOtpTestTransportForTests } from '../src/services/otpService.js';
 
 function startTestServer() {
   const app = createApp();
@@ -194,6 +194,22 @@ test('Email OTP and Mobile OTP reject unconfigured live delivery with 503 and ve
     assert.equal(methods.password, true);
     assert.equal(typeof methods.emailOtp, 'boolean');
     assert.equal(typeof methods.phoneOtp, 'boolean');
+
+    // Verify TextBee & Fast2SMS keys advertise phoneOtp readiness dynamically
+    const prevTextbee = process.env.TEXTBEE_API_KEY;
+    const prevFast2Sms = process.env.FAST2SMS_API_KEY;
+    try {
+      process.env.TEXTBEE_API_KEY = 'tb-test-key';
+      assert.equal(getOtpDeliveryCapabilities().phoneOtp, true);
+      delete process.env.TEXTBEE_API_KEY;
+      process.env.FAST2SMS_API_KEY = 'f2s-test-key';
+      assert.equal(getOtpDeliveryCapabilities().phoneOtp, true);
+    } finally {
+      if (prevTextbee === undefined) delete process.env.TEXTBEE_API_KEY;
+      else process.env.TEXTBEE_API_KEY = prevTextbee;
+      if (prevFast2Sms === undefined) delete process.env.FAST2SMS_API_KEY;
+      else process.env.FAST2SMS_API_KEY = prevFast2Sms;
+    }
 
     // Without live delivery credentials configured, /otp/send returns 503 and never leaks OTP codes
     setOtpTestTransportForTests(null);

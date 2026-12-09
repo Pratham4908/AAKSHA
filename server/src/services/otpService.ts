@@ -37,9 +37,11 @@ export function getOtpDeliveryCapabilities(): { emailOtp: boolean; phoneOtp: boo
       (process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()),
   );
   const phoneOtp = Boolean(
-    process.env.TWILIO_ACCOUNT_SID?.trim() &&
-      process.env.TWILIO_AUTH_TOKEN?.trim() &&
-      process.env.TWILIO_FROM_NUMBER?.trim(),
+    process.env.TEXTBEE_API_KEY?.trim() ||
+      process.env.FAST2SMS_API_KEY?.trim() ||
+      (process.env.TWILIO_ACCOUNT_SID?.trim() &&
+        process.env.TWILIO_AUTH_TOKEN?.trim() &&
+        process.env.TWILIO_FROM_NUMBER?.trim()),
   );
   return { emailOtp, phoneOtp };
 }
@@ -313,6 +315,69 @@ async function tryDeliverEmailOtp(email: string, code: string): Promise<boolean>
 }
 
 async function tryDeliverSmsOtp(phone: string, code: string): Promise<boolean> {
+  const messageText = `Your AAKSHA Studio code is ${code}. Valid for 5 minutes.`;
+
+  // 1) TextBee Android SMS Gateway (free tier using your own phone SIM)
+  const textbeeKey = process.env.TEXTBEE_API_KEY?.trim();
+  if (textbeeKey) {
+    try {
+      const deviceId = process.env.TEXTBEE_DEVICE_ID?.trim();
+      const res = await fetch('https://api.textbee.dev/api/v1/gateway/send-sms', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': textbeeKey,
+        },
+        body: JSON.stringify({
+          recipients: [phone],
+          message: messageText,
+          ...(deviceId ? { deviceId } : {}),
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) return true;
+    } catch {
+      // Fall through to alternative SMS gateways
+    }
+  }
+
+  // 2) Fast2SMS REST API (free trial credits for India +91 numbers)
+  const fast2smsKey = process.env.FAST2SMS_API_KEY?.trim();
+  if (fast2smsKey) {
+    try {
+      const numbers = phone.startsWith('+91') ? phone.slice(3) : phone.replace(/^\+/, '');
+      const senderId = process.env.FAST2SMS_SENDER_ID?.trim();
+      const messageId = process.env.FAST2SMS_MESSAGE_ID?.trim();
+      const payload =
+        senderId && messageId
+          ? {
+              route: 'dlt',
+              sender_id: senderId,
+              message: messageId,
+              variables_values: code,
+              numbers,
+            }
+          : {
+              route: 'q',
+              message: messageText,
+              numbers,
+            };
+      const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          authorization: fast2smsKey,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) return true;
+    } catch {
+      // Fall through to Twilio
+    }
+  }
+
+  // 3) Twilio Programmable SMS
   const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
   const token = process.env.TWILIO_AUTH_TOKEN?.trim();
   const from = process.env.TWILIO_FROM_NUMBER?.trim();
@@ -322,7 +387,7 @@ async function tryDeliverSmsOtp(phone: string, code: string): Promise<boolean> {
     const body = new URLSearchParams({
       To: phone,
       From: from,
-      Body: `Your AAKSHA Studio code is ${code}. Valid for 5 minutes.`,
+      Body: messageText,
     });
     const authHeader = Buffer.from(`${sid}:${token}`).toString('base64');
     const res = await fetch(
