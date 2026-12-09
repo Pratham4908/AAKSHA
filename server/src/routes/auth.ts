@@ -11,7 +11,11 @@ import {
   upsertOtpStudioUser,
   verifyFirebaseGoogleIdToken,
 } from '../services/localAuthService.js';
-import { issueOtpChallenge, verifyOtpChallenge } from '../services/otpService.js';
+import {
+  OtpDeliveryUnavailableError,
+  issueOtpChallenge,
+  verifyOtpChallenge,
+} from '../services/otpService.js';
 
 export const authRouter = Router();
 
@@ -99,6 +103,10 @@ authRouter.post('/otp/send', async (req, res) => {
     const result = await issueOtpChallenge(parsed.data);
     res.json(result);
   } catch (err) {
+    if (err instanceof OtpDeliveryUnavailableError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
     const message = err instanceof Error ? err.message : 'Unable to send verification code.';
     const status = /wait \d+s/i.test(message) ? 429 : 400;
     res.status(status).json({ error: message });

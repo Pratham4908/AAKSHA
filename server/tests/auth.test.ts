@@ -4,6 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/index.js';
 import { verifyStudioJwt } from '../src/services/localAuthService.js';
+import { setOtpTestTransportForTests } from '../src/services/otpService.js';
 
 function startTestServer() {
   const app = createApp();
@@ -139,9 +140,29 @@ test('Server-only auth sets HttpOnly session cookies, rejects unregistered/forge
   }
 });
 
-test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-use verification, and issue HttpOnly session cookies', async () => {
+test('Email OTP and Mobile OTP reject unconfigured live delivery with 503 and verify live-delivered challenges with HttpOnly cookies', async () => {
   const srv = await startTestServer();
+  const capturedCodes = new Map<string, string>();
   try {
+    // Without live delivery credentials configured, /otp/send returns 503 and never leaks OTP codes
+    setOtpTestTransportForTests(null);
+    const emailUnconfigured = `unconfigured-${Date.now()}@example.com`;
+    const noEmailRes = await fetch(`${srv.baseUrl}/api/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'email', target: emailUnconfigured }),
+    });
+    assert.equal(noEmailRes.status, 503);
+    const noEmailBody = (await noEmailRes.json()) as { error?: string; sandboxCode?: string };
+    assert.equal(noEmailBody.sandboxCode, undefined);
+    assert.ok(noEmailBody.error);
+
+    // Enable simulated live Email & SMS gateway delivery in-process
+    setOtpTestTransportForTests((channel, target, code) => {
+      capturedCodes.set(`${channel}:${target}`, code);
+      return true;
+    });
+
     // Reject invalid mobile format
     const badPhone = await fetch(`${srv.baseUrl}/api/auth/otp/send`, {
       method: 'POST',
@@ -163,13 +184,18 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       challengeToken: string;
       sandboxCode?: string;
       maskedTarget: string;
+      deliveryMode: string;
     };
     assert.equal(emailChallenge.ok, true);
+    assert.equal(emailChallenge.deliveryMode, 'live_email');
     assert.ok(emailChallenge.challengeToken);
-    assert.ok(emailChallenge.sandboxCode && /^\d{6}$/.test(emailChallenge.sandboxCode));
+    assert.equal(emailChallenge.sandboxCode, undefined);
+
+    const deliveredEmailCode = capturedCodes.get(`email:${emailTarget}`) || '';
+    assert.match(deliveredEmailCode, /^\d{6}$/);
 
     // Wrong OTP code must fail cleanly with 401
-    const wrongOtp = emailChallenge.sandboxCode === '000000' ? '111111' : '000000';
+    const wrongOtp = deliveredEmailCode === '000000' ? '111111' : '000000';
     const failVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -187,7 +213,7 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         challengeToken: emailChallenge.challengeToken,
-        code: emailChallenge.sandboxCode,
+        code: deliveredEmailCode,
         target: emailTarget,
         displayName: 'Maya Lens',
       }),
@@ -216,7 +242,7 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         challengeToken: emailChallenge.challengeToken,
-        code: emailChallenge.sandboxCode,
+        code: deliveredEmailCode,
         target: emailTarget,
       }),
     });
@@ -240,15 +266,20 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       ok: boolean;
       challengeToken: string;
       sandboxCode?: string;
+      deliveryMode: string;
     };
-    assert.ok(smsChallenge.sandboxCode && /^\d{6}$/.test(smsChallenge.sandboxCode));
+    assert.equal(smsChallenge.deliveryMode, 'live_sms');
+    assert.equal(smsChallenge.sandboxCode, undefined);
+
+    const deliveredSmsCode = capturedCodes.get(`phone:${phoneTarget}`) || '';
+    assert.match(deliveredSmsCode, /^\d{6}$/);
 
     const okSmsVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         challengeToken: smsChallenge.challengeToken,
-        code: smsChallenge.sandboxCode,
+        code: deliveredSmsCode,
         target: phoneTarget,
         displayName: 'Rohan Mobile',
       }),
@@ -270,6 +301,7 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       headers: { Cookie: smsCookie.cookiePair },
     });
   } finally {
+    setOtpTestTransportForTests(null);
     await srv.close();
   }
 });

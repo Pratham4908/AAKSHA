@@ -7,8 +7,7 @@ export interface ClientOtpChallenge {
   normalizedTarget: string;
   expiresAt: number;
   challengeToken: string;
-  deliveryMode: 'live_email' | 'live_sms' | 'sandbox_preview';
-  sandboxCode?: string;
+  deliveryMode: 'live_email' | 'live_sms';
 }
 
 /**

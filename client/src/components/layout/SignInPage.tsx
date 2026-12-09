@@ -60,7 +60,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
   const { effectiveReducedMotion } = useTheme();
   const { showToast } = useToast();
 
-  const [authMethod, setAuthMethod] = useState<SignInMethodTab>('email_otp');
+  const [authMethod, setAuthMethod] = useState<SignInMethodTab>('password');
   const [passwordSubMode, setPasswordSubMode] = useState<'login' | 'signup'>('login');
 
   // Password auth fields
@@ -122,12 +122,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
       setActiveChallenge(challenge);
       setOtpCode('');
       setResendCooldown(15);
-      showToast(
-        challenge.deliveryMode === 'sandbox_preview'
-          ? `Verification code generated for ${challenge.maskedTarget} (see preview box below).`
-          : `Sent 6-digit verification code to ${challenge.maskedTarget}.`,
-        'success',
-      );
+      showToast(`Sent 6-digit verification code to ${challenge.maskedTarget}.`, 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send OTP.');
     } finally {
@@ -663,30 +658,6 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                             Code expires in 5 minutes (up to 5 verification attempts).
                           </p>
                         </div>
-
-                        {/* Instant verification preview when external messaging gateway is inactive */}
-                        {activeChallenge?.deliveryMode === 'sandbox_preview' && activeChallenge.sandboxCode && (
-                          <div className="theme-pill-success rounded-2xl p-3.5 text-xs space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold theme-text-primary">
-                                Instant Verification Code
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setOtpCode(activeChallenge.sandboxCode || '')}
-                                className="theme-btn-primary rounded-lg px-2.5 py-1 text-[11px] font-bold"
-                              >
-                                Fill Code
-                              </button>
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] theme-text-secondary">
-                              <span>Your 6-digit verification code:</span>
-                              <span className="font-mono text-sm font-extrabold tracking-widest theme-text-primary">
-                                {activeChallenge.sandboxCode}
-                              </span>
-                            </div>
-                          </div>
-                        )}
 
                         <div>
                           <label htmlFor="otp-code-input" className="mb-1 block text-xs theme-text-muted">

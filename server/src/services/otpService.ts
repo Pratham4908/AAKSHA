@@ -1,8 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import tls from 'node:tls';
-import { fileURLToPath } from 'node:url';
 import { getAuthSessionSecret } from '../config/env.js';
 
 export type OtpChannel = 'email' | 'phone';
@@ -14,9 +11,23 @@ export interface OtpChallengeResponse {
   normalizedTarget: string;
   expiresAt: number;
   challengeToken: string;
-  deliveryMode: 'live_email' | 'live_sms' | 'sandbox_preview';
-  /** Populated only when external Email/SMS provider credentials are absent (sandbox verification mode). */
-  sandboxCode?: string;
+  deliveryMode: 'live_email' | 'live_sms';
+}
+
+export class OtpDeliveryUnavailableError extends Error {
+  readonly status = 503;
+  constructor(message: string) {
+    super(message);
+    this.name = 'OtpDeliveryUnavailableError';
+  }
+}
+
+type TestOtpTransport = (channel: OtpChannel, target: string, code: string) => boolean | Promise<boolean>;
+let testOtpTransport: TestOtpTransport | null = null;
+
+/** Test-only hook for exercising live OTP challenge/verify pipelines without leaking codes in HTTP responses. */
+export function setOtpTestTransportForTests(fn: TestOtpTransport | null): void {
+  testOtpTransport = fn;
 }
 
 interface ChallengePayload {
@@ -352,32 +363,24 @@ export async function issueOtpChallenge(params: {
     otpDigest,
   });
 
-  lastSendAtByTarget.set(cooldownKey, now);
-
-  let deliveryMode: OtpChallengeResponse['deliveryMode'] = 'sandbox_preview';
-  if (params.channel === 'email') {
-    const sent = await tryDeliverEmailOtp(normalizedTarget, code);
-    if (sent) deliveryMode = 'live_email';
+  let delivered = false;
+  if (testOtpTransport) {
+    delivered = await testOtpTransport(params.channel, normalizedTarget, code);
+  } else if (params.channel === 'email') {
+    delivered = await tryDeliverEmailOtp(normalizedTarget, code);
   } else {
-    const sent = await tryDeliverSmsOtp(normalizedTarget, code);
-    if (sent) deliveryMode = 'live_sms';
+    delivered = await tryDeliverSmsOtp(normalizedTarget, code);
   }
 
-  const sandboxAllowed = process.env.OTP_SANDBOX_MODE !== 'false';
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  if (deliveryMode === 'sandbox_preview') {
-    try {
-      const logDir = path.resolve(__dirname, '../../../.aaksha-local');
-      fs.mkdirSync(logDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(logDir, 'last-otp.txt'),
-        `[${new Date(now).toISOString()}] ${params.channel.toUpperCase()} ${normalizedTarget} -> ${code}\n`,
-        { mode: 0o600 },
-      );
-    } catch {
-      // Ignore on read-only serverless FS
-    }
+  if (!delivered) {
+    throw new OtpDeliveryUnavailableError(
+      params.channel === 'email'
+        ? 'Email verification code delivery is not configured on this server. Please sign in with Email & Password, Google, or Guest Mode.'
+        : 'Mobile SMS verification delivery is not configured on this server. Please sign in with Email & Password, Google, or Guest Mode.',
+    );
   }
+
+  lastSendAtByTarget.set(cooldownKey, now);
 
   return {
     ok: true,
@@ -386,8 +389,7 @@ export async function issueOtpChallenge(params: {
     normalizedTarget,
     expiresAt,
     challengeToken,
-    deliveryMode,
-    sandboxCode: deliveryMode === 'sandbox_preview' && sandboxAllowed ? code : undefined,
+    deliveryMode: params.channel === 'email' ? 'live_email' : 'live_sms',
   };
 }
 
