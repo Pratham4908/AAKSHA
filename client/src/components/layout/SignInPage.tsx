@@ -282,6 +282,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
         </p>
       </div>
 
+      <div id="aaksha-recaptcha-container" aria-hidden="true" />
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         <motion.div
           initial={effectiveReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -649,7 +650,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                         >
                           <MessageSquareCode className="h-4 w-4" />
                           {busy
-                            ? 'Generating 6-Digit OTP…'
+                            ? 'Sending Verification Code…'
                             : authMethod === 'email_otp'
                               ? 'Send Email Verification Code'
                               : 'Send Mobile SMS OTP'}

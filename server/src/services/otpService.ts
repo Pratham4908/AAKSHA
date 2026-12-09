@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { getAuthSessionSecret } from '../config/env.js';
 
@@ -125,29 +126,165 @@ function pruneExpiredTracking(now: number): void {
   }
 }
 
-async function tryDeliverEmailOtp(email: string, code: string): Promise<boolean> {
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  if (!resendKey) return false;
-  const from = process.env.OTP_EMAIL_FROM?.trim() || 'AAKSHA Studio <onboarding@resend.dev>';
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${resendKey}`,
-      },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject: `Your AAKSHA verification code: ${code}`,
-        text: `Your AAKSHA photography studio verification code is ${code}. It expires in 5 minutes.`,
-      }),
-      signal: AbortSignal.timeout(7000),
+async function sendSmtpTlsEmail(params: {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = tls.connect(
+      { host: params.host, port: params.port, rejectUnauthorized: true },
+      () => {},
+    );
+    socket.setTimeout(7500);
+    let buffer = '';
+    let step = 0;
+    let settled = false;
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+
+    const sendLine = (line: string) => {
+      socket.write(`${line}\r\n`);
+    };
+
+    socket.on('timeout', () => finish(false));
+    socket.on('error', () => finish(false));
+
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      const lines = buffer.split('\r\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        if (line.length < 4) continue;
+        // Wait for final line of multi-line SMTP reply (e.g. "250 " instead of "250-")
+        if (line[3] === '-') continue;
+        const codeNum = Number(line.slice(0, 3));
+        if (Number.isNaN(codeNum) || codeNum >= 400) {
+          finish(false);
+          return;
+        }
+
+        if (step === 0 && codeNum === 220) {
+          step = 1;
+          sendLine('EHLO aaksha.local');
+        } else if (step === 1 && codeNum === 250) {
+          step = 2;
+          sendLine('AUTH LOGIN');
+        } else if (step === 2 && codeNum === 334) {
+          step = 3;
+          sendLine(Buffer.from(params.user, 'utf8').toString('base64'));
+        } else if (step === 3 && codeNum === 334) {
+          step = 4;
+          sendLine(Buffer.from(params.pass, 'utf8').toString('base64'));
+        } else if (step === 4 && codeNum === 235) {
+          step = 5;
+          sendLine(`MAIL FROM:<${params.user}>`);
+        } else if (step === 5 && codeNum === 250) {
+          step = 6;
+          sendLine(`RCPT TO:<${params.to}>`);
+        } else if (step === 6 && (codeNum === 250 || codeNum === 251)) {
+          step = 7;
+          sendLine('DATA');
+        } else if (step === 7 && codeNum === 354) {
+          step = 8;
+          const mime = [
+            `From: ${params.from}`,
+            `To: ${params.to}`,
+            `Subject: ${params.subject}`,
+            'MIME-Version: 1.0',
+            'Content-Type: text/plain; charset=utf-8',
+            '',
+            params.text,
+            '.',
+          ].join('\r\n');
+          sendLine(mime);
+        } else if (step === 8 && codeNum === 250) {
+          step = 9;
+          sendLine('QUIT');
+          finish(true);
+        }
+      }
     });
-    return res.ok;
-  } catch {
-    return false;
+  });
+}
+
+async function tryDeliverEmailOtp(email: string, code: string): Promise<boolean> {
+  const from = process.env.OTP_EMAIL_FROM?.trim() || 'AAKSHA Studio <onboarding@resend.dev>';
+  const subject = `Your AAKSHA verification code: ${code}`;
+  const text = `Your AAKSHA photography studio verification code is ${code}. It expires in 5 minutes.`;
+
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${resendKey}`,
+        },
+        body: JSON.stringify({ from, to: [email], subject, text }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (res.ok) return true;
+    } catch {
+      // Fall through to alternative mail provider
+    }
   }
+
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  if (brevoKey) {
+    try {
+      const senderEmail = smtpUser || 'noreply@aaksha.app';
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'api-key': brevoKey,
+        },
+        body: JSON.stringify({
+          sender: { name: 'AAKSHA Studio', email: senderEmail },
+          to: [{ email }],
+          subject,
+          textContent: text,
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (res.ok) return true;
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  if (smtpUser && smtpPass) {
+    const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+    const smtpPort = Number(process.env.SMTP_PORT || '465') || 465;
+    const sent = await sendSmtpTlsEmail({
+      host: smtpHost,
+      port: smtpPort,
+      user: smtpUser,
+      pass: smtpPass,
+      from: `AAKSHA Studio <${smtpUser}>`,
+      to: email,
+      subject,
+      text,
+    }).catch(() => false);
+    if (sent) return true;
+  }
+
+  return false;
 }
 
 async function tryDeliverSmsOtp(phone: string, code: string): Promise<boolean> {
