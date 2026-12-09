@@ -2,14 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAuthSessionSecret } from '../config/env.js';
+import { env, getAuthSessionSecret } from '../config/env.js';
 
 export interface StudioAuthPublicUser {
   uid: string;
   email: string | null;
   phoneNumber?: string | null;
   displayName: string;
-  verifiedVia?: 'password' | 'email_otp' | 'phone_otp';
+  verifiedVia?: 'password' | 'email_otp' | 'phone_otp' | 'google';
   provider: 'local_studio';
 }
 
@@ -20,7 +20,7 @@ interface StoredStudioAccount {
   displayName: string;
   saltHex: string;
   hashHex: string;
-  verifiedVia?: 'password' | 'email_otp' | 'phone_otp';
+  verifiedVia?: 'password' | 'email_otp' | 'phone_otp' | 'google';
   createdAt: number;
 }
 
@@ -100,7 +100,9 @@ export function signStudioJwt(user: StudioAuthPublicUser): string {
       sub: user.uid,
       user_id: user.uid,
       email: user.email,
+      phoneNumber: user.phoneNumber || null,
       displayName: user.displayName,
+      verifiedVia: user.verifiedVia || 'password',
       provider: 'local_studio',
       iat: nowSec,
       exp: nowSec + 60 * 60 * 24 * 30,
@@ -115,11 +117,7 @@ export function signStudioJwt(user: StudioAuthPublicUser): string {
   return `${header}.${payload}.${signature}`;
 }
 
-export function verifyStudioJwt(token: string): {
-  uid: string;
-  email?: string;
-  displayName?: string;
-} | null {
+export function verifyStudioJwt(token: string): StudioAuthPublicUser | null {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sigB64] = parts;
@@ -144,8 +142,10 @@ export function verifyStudioJwt(token: string): {
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
       sub?: string;
       user_id?: string;
-      email?: string;
+      email?: string | null;
+      phoneNumber?: string | null;
       displayName?: string;
+      verifiedVia?: 'password' | 'email_otp' | 'phone_otp' | 'google';
       exp?: number;
     };
     if (!payload.exp || payload.exp * 1000 <= Date.now()) {
@@ -153,7 +153,14 @@ export function verifyStudioJwt(token: string): {
     }
     const uid = payload.user_id || payload.sub;
     if (!uid) return null;
-    return { uid, email: payload.email, displayName: payload.displayName };
+    return {
+      uid,
+      email: payload.email ?? null,
+      phoneNumber: payload.phoneNumber ?? null,
+      displayName: payload.displayName || 'Studio Photographer',
+      verifiedVia: payload.verifiedVia || 'password',
+      provider: 'local_studio',
+    };
   } catch {
     return null;
   }
@@ -272,9 +279,22 @@ export function getStudioUserById(uid: string): StudioAuthPublicUser | null {
 export function updateStudioUserName(
   uid: string,
   displayName: string,
+  fallbackUser?: StudioAuthPublicUser,
 ): { user: StudioAuthPublicUser; token: string } | null {
   hydrateUsers();
-  const acc = memoryUsers.get(uid);
+  let acc = memoryUsers.get(uid);
+  if (!acc && fallbackUser) {
+    acc = {
+      uid: fallbackUser.uid,
+      email: fallbackUser.email,
+      phoneNumber: fallbackUser.phoneNumber || null,
+      displayName: fallbackUser.displayName,
+      saltHex: '',
+      hashHex: '',
+      verifiedVia: fallbackUser.verifiedVia || 'password',
+      createdAt: Date.now(),
+    };
+  }
   if (!acc) return null;
   acc.displayName = displayName.trim() || acc.displayName;
   memoryUsers.set(uid, acc);
@@ -291,6 +311,9 @@ export function changeStudioUserPassword(
   hydrateUsers();
   const acc = memoryUsers.get(uid);
   if (!acc) return false;
+  if (!acc.hashHex || !acc.saltHex) {
+    throw new Error('This account signs in via OTP or Google and does not use a studio password.');
+  }
   if (!verifyPassword(currentPassword, acc.saltHex, acc.hashHex)) {
     throw new Error('Current password does not match.');
   }
@@ -307,4 +330,134 @@ export function deleteStudioUser(uid: string): boolean {
   const existed = memoryUsers.delete(uid);
   if (existed) persistUsers();
   return existed;
+}
+
+const GOOGLE_CERT_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let cachedCerts: Record<string, string> = {};
+let certCacheExpiresAt = 0;
+
+async function getGoogleCerts(forceRefresh = false): Promise<Record<string, string>> {
+  if (!forceRefresh && Object.keys(cachedCerts).length > 0 && Date.now() < certCacheExpiresAt) {
+    return cachedCerts;
+  }
+  const res = await fetch(GOOGLE_CERT_URL);
+  if (!res.ok) {
+    throw new Error('Unable to fetch public signing certificates to verify Google sign-in.');
+  }
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const ttlSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  const body = (await res.json()) as Record<string, string>;
+  cachedCerts = body;
+  certCacheExpiresAt = Date.now() + Math.max(60, ttlSec) * 1000;
+  return cachedCerts;
+}
+
+/**
+ * Cryptographically verifies a Google/Firebase ID token on the server before
+ * minting our unified Studio session cookie.
+ */
+export async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
+  user: StudioAuthPublicUser;
+  token: string;
+}> {
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (!projectId) {
+    throw new Error('Google sign-in verification is not configured on this server.');
+  }
+
+  const parts = idToken.split('.');
+  if (parts.length !== 3) {
+    throw new Error('Invalid Google identity token.');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  let header: { alg?: string; kid?: string };
+  let payload: {
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    email?: string;
+    name?: string;
+  };
+
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as typeof header;
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as typeof payload;
+  } catch {
+    throw new Error('Malformed Google identity token.');
+  }
+
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new Error('Unsupported Google identity token algorithm.');
+  }
+
+  const nowMs = Date.now();
+  if (
+    payload.aud !== projectId ||
+    payload.iss !== `https://securetoken.google.com/${projectId}` ||
+    !payload.sub ||
+    payload.sub.length > 128 ||
+    !payload.exp ||
+    payload.exp * 1000 <= nowMs ||
+    !payload.iat ||
+    payload.iat * 1000 > nowMs + 5 * 60 * 1000
+  ) {
+    throw new Error('Google identity token claims failed verification.');
+  }
+
+  let certs = await getGoogleCerts(false);
+  if (!certs[header.kid]) {
+    certs = await getGoogleCerts(true);
+  }
+  const certPem = certs[header.kid];
+  if (!certPem) {
+    throw new Error('Google signing certificate not found.');
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const sigValid = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+  if (!sigValid) {
+    throw new Error('Google identity token signature verification failed.');
+  }
+
+  hydrateUsers();
+  const normalizedEmail = payload.email ? normalizeEmail(payload.email) : null;
+  if (normalizedEmail) {
+    for (const acc of memoryUsers.values()) {
+      if (acc.email === normalizedEmail) {
+        if (payload.name?.trim() && !acc.displayName) {
+          acc.displayName = payload.name.trim();
+        }
+        memoryUsers.set(acc.uid, acc);
+        persistUsers();
+        const pub = toPublicUser(acc);
+        return { user: pub, token: signStudioJwt(pub) };
+      }
+    }
+  }
+
+  const uid = `studio-${crypto.createHash('sha256').update(`google:${payload.sub}`).digest('hex').slice(0, 16)}`;
+  const existingByUid = memoryUsers.get(uid);
+  const account: StoredStudioAccount = existingByUid || {
+    uid,
+    email: normalizedEmail,
+    phoneNumber: null,
+    displayName:
+      payload.name?.trim() || (normalizedEmail ? normalizedEmail.split('@')[0] : 'Studio Photographer'),
+    saltHex: '',
+    hashHex: '',
+    verifiedVia: 'google',
+    createdAt: Date.now(),
+  };
+
+  memoryUsers.set(uid, account);
+  persistUsers();
+  const pub = toPublicUser(account);
+  return { user: pub, token: signStudioJwt(pub) };
 }

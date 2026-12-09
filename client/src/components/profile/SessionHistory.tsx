@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Cloud, HardDrive, History, Trash2, X } from 'lucide-react';
+import { HardDrive, History, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { CoachingSessionRecord } from '../../types';
 import { clearAllLocalSessions, deleteLocalSession, listLocalSessions } from '../../utils/localHistory';
-import { deleteCloudSession, listCloudSessions } from '../../services/firestoreService';
 
 export function SessionHistory() {
-  const { user, firebaseEnabled } = useAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
   const [sessions, setSessions] = useState<CoachingSessionRecord[]>([]);
   const [filter, setFilter] = useState<string>('all');
@@ -19,23 +18,7 @@ export function SessionHistory() {
     setLoading(true);
     try {
       const local = await listLocalSessions();
-      let merged = [...local];
-
-      if (user?.provider === 'firebase' && firebaseEnabled) {
-        try {
-          const cloud = await listCloudSessions(user.uid);
-          const map = new Map<string, CoachingSessionRecord>();
-          for (const item of cloud) map.set(item.id, item);
-          for (const item of local) {
-            const existing = map.get(item.id);
-            map.set(item.id, { ...existing, ...item });
-          }
-          merged = Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
-        } catch {
-          // Offline / rules fallback
-        }
-      }
-      setSessions(merged);
+      setSessions(local);
     } finally {
       setLoading(false);
     }
@@ -47,9 +30,6 @@ export function SessionHistory() {
 
   const handleDelete = async (id: string) => {
     await deleteLocalSession(id);
-    if (user?.provider === 'firebase' && firebaseEnabled) {
-      await deleteCloudSession(user.uid, id).catch(() => {});
-    }
     setSessions((prev) => prev.filter((s) => s.id !== id));
     if (activeSession?.id === id) setActiveSession(null);
     showToast('Session removed.', 'info');
@@ -76,15 +56,10 @@ export function SessionHistory() {
             Saved Coaching Sessions
           </h2>
           <p className="mt-1 text-sm theme-text-secondary flex items-center gap-2">
-            {user?.provider === 'firebase' && firebaseEnabled ? (
-              <>
-                <Cloud className="h-3.5 w-3.5 theme-text-success" />
-                Private Firebase cloud notes + local thumbnails
-              </>
-            ) : user ? (
+            {user ? (
               <>
                 <HardDrive className="h-3.5 w-3.5 theme-text-accent" />
-                Isolated to your AAKSHA Studio account ({user.displayName || user.email}) on this device
+                Isolated to your AAKSHA Studio account ({user.displayName || user.email || user.phoneNumber}) on this device
               </>
             ) : (
               <>

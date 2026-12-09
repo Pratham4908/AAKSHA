@@ -1,5 +1,3 @@
-import { auth } from '../config/firebase';
-import { getActiveStudioAuthToken } from '../utils/localAuthStore';
 import type {
   BeforeAfterResult,
   BestShotResult,
@@ -11,31 +9,13 @@ import type {
   UserPreferences,
 } from '../types';
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (auth?.currentUser) {
-    try {
-      const token = await auth.currentUser.getIdToken();
-      headers.Authorization = `Bearer ${token}`;
-      return headers;
-    } catch {
-      // Fallback to studio token or guest mode
-    }
-  }
-  const studioToken = getActiveStudioAuthToken();
-  if (studioToken) {
-    headers.Authorization = `Bearer ${studioToken}`;
-  }
-  return headers;
-}
-
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const headers = await getAuthHeaders();
   const res = await fetch(url, {
     method: 'POST',
-    headers,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
@@ -46,7 +26,10 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+  });
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
     throw new Error(data.error || `Request failed with status ${res.status}`);

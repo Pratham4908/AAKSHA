@@ -50,7 +50,6 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
-    resetPassword,
     changePassword,
     sendOtpCode,
     verifyOtpCode,
@@ -62,7 +61,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
   const { showToast } = useToast();
 
   const [authMethod, setAuthMethod] = useState<SignInMethodTab>('email_otp');
-  const [passwordSubMode, setPasswordSubMode] = useState<'login' | 'signup' | 'reset'>('login');
+  const [passwordSubMode, setPasswordSubMode] = useState<'login' | 'signup'>('login');
 
   // Password auth fields
   const [name, setName] = useState('');
@@ -175,14 +174,10 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
         await signInWithEmail(email, password);
         showToast('Signed in to your private AAKSHA studio.', 'success');
         onNavigate('/dashboard');
-      } else if (passwordSubMode === 'signup') {
+      } else {
         await signUpWithEmail(name, email, password);
         showToast('Account created! Sessions stay isolated to your account.', 'success');
         onNavigate('/dashboard');
-      } else {
-        await resetPassword(email);
-        showToast('Password reset link sent to your email.', 'success');
-        setPasswordSubMode('login');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication error.');
@@ -257,9 +252,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
     }
   };
 
-  const passwordTabs: Array<'login' | 'signup' | 'reset'> = firebaseEnabled
-    ? ['login', 'signup', 'reset']
-    : ['login', 'signup'];
+  const passwordTabs: Array<'login' | 'signup'> = ['login', 'signup'];
 
   const isChallengeForActiveTab =
     Boolean(activeChallenge) &&
@@ -271,7 +264,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
       <div>
         <span className="theme-pill-accent inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
           <Shield className="h-3.5 w-3.5" />
-          Email OTP · Mobile OTP · Password{firebaseEnabled ? ' · Firebase Google' : ''}
+          Email OTP · Mobile OTP · Password{firebaseEnabled ? ' · Google' : ''}
         </span>
         <h1 className="mt-2 font-display text-2xl font-extrabold sm:text-3xl theme-text-primary">
           {user ? 'Your AAKSHA Studio Account' : 'Verify & Sign In to Your Studio'}
@@ -282,7 +275,6 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
         </p>
       </div>
 
-      <div id="aaksha-recaptcha-container" aria-hidden="true" />
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         <motion.div
           initial={effectiveReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -354,73 +346,64 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                 </div>
               </div>
 
-              {user.provider === 'firebase' ? (
+              <div className="space-y-4">
                 <div className="theme-pill-success rounded-xl p-3.5 text-xs flex items-start gap-2">
-                  <Shield className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>
-                    Firebase Cloud Sync Active — preferences and session logs sync under your UID.
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span className="theme-text-primary">
+                    Server-verified session active. Your preferences and coaching history stay isolated to your verified account on this device.
                   </span>
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="theme-pill-success rounded-xl p-3.5 text-xs flex items-start gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span className="theme-text-primary">
-                      Signed in privately. Your preferences and coaching history remain isolated to your studio account on this browser.
-                    </span>
-                  </div>
 
-                  {user.verifiedVia === 'password' && (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        setError('');
-                        setBusy(true);
-                        try {
-                          await changePassword(currentPw, nextPw);
-                          setCurrentPw('');
-                          setNextPw('');
-                          showToast('Account password updated.', 'success');
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : 'Password change failed.');
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                      className="rounded-2xl theme-bg-subtle border theme-border p-4 space-y-2.5"
+                {user.verifiedVia === 'password' && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setError('');
+                      setBusy(true);
+                      try {
+                        await changePassword(currentPw, nextPw);
+                        setCurrentPw('');
+                        setNextPw('');
+                        showToast('Account password updated.', 'success');
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Password change failed.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="rounded-2xl theme-bg-subtle border theme-border p-4 space-y-2.5"
+                  >
+                    <div className="text-xs font-semibold theme-text-primary">Change Password</div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={currentPw}
+                        onChange={(e) => setCurrentPw(e.target.value)}
+                        placeholder="Current password"
+                        className="theme-input rounded-xl px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={nextPw}
+                        onChange={(e) => setNextPw(e.target.value)}
+                        placeholder="New password (6+ chars)"
+                        className="theme-input rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="theme-btn-secondary rounded-xl px-3.5 py-1.5 text-xs font-semibold"
                     >
-                      <div className="text-xs font-semibold theme-text-primary">Change Password</div>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          value={currentPw}
-                          onChange={(e) => setCurrentPw(e.target.value)}
-                          placeholder="Current password"
-                          className="theme-input rounded-xl px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          value={nextPw}
-                          onChange={(e) => setNextPw(e.target.value)}
-                          placeholder="New password (6+ chars)"
-                          className="theme-input rounded-xl px-3 py-2 text-xs"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="theme-btn-secondary rounded-xl px-3.5 py-1.5 text-xs font-semibold"
-                      >
-                        Update Password
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
+                      Update Password
+                    </button>
+                  </form>
+                )}
+              </div>
 
               <div className="rounded-2xl theme-bg-subtle border theme-border p-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs theme-text-secondary">
@@ -816,26 +799,24 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                         </div>
                       </div>
 
-                      {passwordSubMode !== 'reset' && (
-                        <div>
-                          <label htmlFor="pw-pass" className="mb-1 block text-xs theme-text-muted">
-                            Password
-                          </label>
-                          <div className="relative">
-                            <KeyRound className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
-                            <input
-                              id="pw-pass"
-                              type="password"
-                              required
-                              minLength={6}
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder="At least 6 characters"
-                              className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
-                            />
-                          </div>
+                      <div>
+                        <label htmlFor="pw-pass" className="mb-1 block text-xs theme-text-muted">
+                          Password
+                        </label>
+                        <div className="relative">
+                          <KeyRound className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
+                          <input
+                            id="pw-pass"
+                            type="password"
+                            required
+                            minLength={6}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="At least 6 characters"
+                            className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
+                          />
                         </div>
-                      )}
+                      </div>
 
                       <button
                         type="submit"
@@ -846,9 +827,7 @@ export function SignInPage({ onNavigate }: SignInPageProps) {
                           ? 'Please wait…'
                           : passwordSubMode === 'login'
                             ? 'Sign In'
-                            : passwordSubMode === 'signup'
-                              ? 'Create Studio Account'
-                              : 'Send Reset Email'}
+                            : 'Create Studio Account'}
                       </button>
                     </form>
                   </motion.div>

@@ -18,14 +18,13 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
-    resetPassword,
     updateDisplayName,
     logout,
     deleteAccount,
   } = useAuth();
   const { showToast } = useToast();
 
-  const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
   const [guestDraftName, setGuestDraftName] = useState(localProfileName);
   const [email, setEmail] = useState('');
@@ -43,14 +42,10 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
         await signInWithEmail(email, password);
         showToast('Signed in to your private AAKSHA studio.', 'success');
         onClose();
-      } else if (mode === 'signup') {
+      } else {
         await signUpWithEmail(name, email, password);
         showToast('Account created! Preferences & history stay private to you.', 'success');
         onClose();
-      } else {
-        await resetPassword(email);
-        showToast('Password reset link sent to your email.', 'success');
-        setMode('login');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication error.');
@@ -184,8 +179,8 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                   <div className="theme-pill-success rounded-xl p-3 text-xs flex items-start gap-2">
                     <Shield className="h-4 w-4 shrink-0 mt-0.5" />
                     <span>
-                      Your preferences, theme choice, and saved sessions are isolated under UID{' '}
-                      <code>{user.uid.slice(0, 10)}...</code> with strict owner-only Firestore rules.
+                      Permanently stored server-verified session. Your preferences and saved sessions stay isolated under UID{' '}
+                      <code>{user.uid.slice(0, 10)}...</code> on this device.
                     </span>
                   </div>
 
@@ -257,7 +252,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                 </p>
 
                 <div className="mt-4 flex gap-1 rounded-xl theme-bg-subtle p-1 text-xs">
-                  {(['login', 'signup', 'reset'] as const).map((tab) => {
+                  {(['login', 'signup'] as const).map((tab) => {
                     const active = mode === tab;
                     return (
                       <button
@@ -281,7 +276,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                           />
                         )}
                         <span className="relative z-10">
-                          {tab === 'login' ? 'Sign In' : tab === 'signup' ? 'Sign Up' : 'Reset'}
+                          {tab === 'login' ? 'Sign In' : 'Sign Up'}
                         </span>
                       </button>
                     );
@@ -334,23 +329,21 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                       </div>
                     </div>
 
-                    {mode !== 'reset' && (
-                      <div>
-                        <label className="mb-1 block text-xs theme-text-muted">Password</label>
-                        <div className="relative">
-                          <KeyRound className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
-                          <input
-                            type="password"
-                            required
-                            minLength={6}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="At least 6 characters"
-                            className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
-                          />
-                        </div>
+                    <div>
+                      <label className="mb-1 block text-xs theme-text-muted">Password</label>
+                      <div className="relative">
+                        <KeyRound className="absolute left-3 top-2.5 h-4 w-4 theme-text-muted" />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="At least 6 characters"
+                          className="theme-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
+                        />
                       </div>
-                    )}
+                    </div>
 
                     <button
                       type="submit"
@@ -361,27 +354,29 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                         ? 'Please wait...'
                         : mode === 'login'
                           ? 'Sign In'
-                          : mode === 'signup'
-                            ? 'Create Private Account'
-                            : 'Send Password Reset Email'}
+                          : 'Create Private Account'}
                     </button>
                   </motion.form>
                 </AnimatePresence>
 
-                <div className="my-4 flex items-center gap-3 text-xs theme-text-muted">
-                  <div className="h-px flex-1" style={{ backgroundColor: 'var(--border-subtle)' }} />
-                  <span>or</span>
-                  <div className="h-px flex-1" style={{ backgroundColor: 'var(--border-subtle)' }} />
-                </div>
+                {firebaseEnabled && (
+                  <>
+                    <div className="my-4 flex items-center gap-3 text-xs theme-text-muted">
+                      <div className="h-px flex-1" style={{ backgroundColor: 'var(--border-subtle)' }} />
+                      <span>or</span>
+                      <div className="h-px flex-1" style={{ backgroundColor: 'var(--border-subtle)' }} />
+                    </div>
 
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleGoogle}
-                  className="theme-btn-secondary flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium disabled:opacity-50"
-                >
-                  Continue with Google
-                </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleGoogle}
+                      className="theme-btn-secondary flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium disabled:opacity-50"
+                    >
+                      Continue with Google
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </motion.div>

@@ -6,7 +6,6 @@ import {
   Award,
   BarChart3,
   Camera,
-  Cloud,
   Columns2,
   Compass,
   GraduationCap,
@@ -23,7 +22,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { listCloudSessions } from '../../services/firestoreService';
 import type { CoachingSessionRecord } from '../../types';
 import { LEARNING_LESSONS } from '../../utils/learningModules';
 import { listLocalSessions } from '../../utils/localHistory';
@@ -64,7 +62,7 @@ const MODE_LABELS: Record<CoachingSessionRecord['mode'], string> = {
 };
 
 export function AIDashboard({ onNavigate }: AIDashboardProps) {
-  const { user, localProfileName, preferences, firebaseEnabled } = useAuth();
+  const { user, localProfileName, preferences } = useAuth();
   const { effectiveReducedMotion } = useTheme();
   const [viewMode, setViewMode] = useState<'overview' | 'sessions'>('overview');
   const [sessions, setSessions] = useState<CoachingSessionRecord[]>([]);
@@ -83,24 +81,8 @@ export function AIDashboard({ onNavigate }: AIDashboardProps) {
       setLoading(true);
       try {
         const local = await listLocalSessions();
-        let merged = [...local];
-
-        if (user && firebaseEnabled) {
-          try {
-            const cloud = await listCloudSessions(user.uid);
-            const map = new Map<string, CoachingSessionRecord>();
-            for (const item of cloud) map.set(item.id, item);
-            for (const item of local) {
-              const existing = map.get(item.id);
-              map.set(item.id, { ...existing, ...item });
-            }
-            merged = Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
-          } catch {
-            // Fall back cleanly to local browser sessions when cloud read is unavailable
-          }
-        }
         if (!cancelled) {
-          setSessions(merged);
+          setSessions(local);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -110,7 +92,7 @@ export function AIDashboard({ onNavigate }: AIDashboardProps) {
     return () => {
       cancelled = true;
     };
-  }, [user, firebaseEnabled]);
+  }, [user]);
 
   const stats = useMemo(() => {
     if (sessions.length === 0) {
@@ -159,10 +141,6 @@ export function AIDashboard({ onNavigate }: AIDashboardProps) {
     };
   }, [sessions]);
 
-  const cloudSyncActive = Boolean(
-    user?.provider === 'firebase' && firebaseEnabled && preferences.syncHistoryToCloud,
-  );
-
   return (
     <div className="space-y-6 pb-8">
       {/* Header & View Switch */}
@@ -176,15 +154,10 @@ export function AIDashboard({ onNavigate }: AIDashboardProps) {
             Photography Studio Dashboard
           </h1>
           <p className="mt-1 text-sm theme-text-secondary flex flex-wrap items-center gap-2">
-            {cloudSyncActive ? (
-              <span className="inline-flex items-center gap-1.5 theme-text-success font-medium">
-                <Cloud className="h-4 w-4" />
-                Cloud Sync Active ({user?.displayName || user?.email}) + Local IndexedDB
-              </span>
-            ) : user ? (
+            {user ? (
               <span className="inline-flex items-center gap-1.5 theme-text-accent font-medium">
                 <UserCheck className="h-4 w-4" />
-                Signed In via Studio Auth ({user.displayName || user.email}) · Isolated Browser Storage (Cloud Sync Inactive)
+                Signed In ({user.displayName || user.email || user.phoneNumber}) · Isolated Account Workspace (Local IndexedDB Storage)
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 theme-text-muted">
@@ -217,14 +190,14 @@ export function AIDashboard({ onNavigate }: AIDashboardProps) {
             </button>
           </div>
 
-          {!cloudSyncActive && (
+          {!user && (
             <button
               type="button"
               onClick={() => onNavigate('/signin')}
               className="theme-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
             >
               <UserCheck className="h-3.5 w-3.5 theme-text-accent" />
-              Account / Sync
+              Sign In / Account
             </button>
           )}
         </div>

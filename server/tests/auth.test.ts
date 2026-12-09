@@ -19,23 +19,50 @@ function startTestServer() {
   });
 }
 
-test('Built-in Studio Auth register, login, profile update, password check, and deletion work cleanly', async () => {
+function extractSessionCookie(res: Response): { cookiePair: string; rawToken: string; headerText: string } {
+  const setCookie = res.headers.get('set-cookie') || '';
+  const match = /aaksha_session=([^;]+)/.exec(setCookie);
+  const rawEncoded = match?.[1] || '';
+  const rawToken = decodeURIComponent(rawEncoded);
+  return {
+    cookiePair: match ? `aaksha_session=${rawEncoded}` : '',
+    rawToken,
+    headerText: setCookie,
+  };
+}
+
+test('Server-only auth sets HttpOnly session cookies, rejects unregistered/forged auth, and supports logout cleanly', async () => {
   const srv = await startTestServer();
   const email = `photographer-${Date.now()}@example.com`;
   try {
+    // Unregistered login must fail cleanly with 401 (never auto-register)
+    const missingLogin = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'secret-password-1' }),
+    });
+    assert.equal(missingLogin.status, 401);
+    assert.equal(extractSessionCookie(missingLogin).cookiePair, '');
+
+    // Register sets HttpOnly cookie and returns user without leaking raw token in body
     const regRes = await fetch(`${srv.baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Aarav', email, password: 'secret-password-1' }),
     });
     assert.equal(regRes.status, 201);
+    const regCookie = extractSessionCookie(regRes);
+    assert.ok(regCookie.cookiePair, 'Set-Cookie must include aaksha_session');
+    assert.match(regCookie.headerText, /HttpOnly/i);
+    assert.ok(verifyStudioJwt(regCookie.rawToken));
+
     const regData = (await regRes.json()) as {
       user: { uid: string; email: string; displayName: string; provider: string };
-      token: string;
+      token?: string;
     };
     assert.equal(regData.user.displayName, 'Aarav');
     assert.equal(regData.user.provider, 'local_studio');
-    assert.ok(verifyStudioJwt(regData.token));
+    assert.equal(regData.token, undefined);
 
     // Reject bad password
     const badLogin = await fetch(`${srv.baseUrl}/api/auth/login`, {
@@ -45,30 +72,66 @@ test('Built-in Studio Auth register, login, profile update, password check, and 
     });
     assert.equal(badLogin.status, 401);
 
-    // Reject forged HS256 token cleanly
-    const [h, p] = regData.token.split('.');
-    const meForged = await fetch(`${srv.baseUrl}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${h}.${p}.forgedsig` },
+    // Reject forged HS256 cookie token cleanly
+    const [h, p] = regCookie.rawToken.split('.');
+    const meForgedCookie = await fetch(`${srv.baseUrl}/api/auth/me`, {
+      headers: { Cookie: `aaksha_session=${h}.${p}.forgedsig` },
     });
-    assert.equal(meForged.status, 401);
+    assert.equal(meForgedCookie.status, 401);
 
-    // Valid token reads /me & updates displayName
+    // Reject unverified RS256 client-crafted JWT cleanly
+    const fakeRsHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const fakeRsPayload = Buffer.from(
+      JSON.stringify({ user_id: 'forged-uid', exp: Math.floor(Date.now() / 1000) + 3600 }),
+    ).toString('base64url');
+    const meForgedRs = await fetch(`${srv.baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${fakeRsHeader}.${fakeRsPayload}.fakesig` },
+    });
+    assert.equal(meForgedRs.status, 401);
+
+    // Valid HttpOnly cookie reads /me & updates displayName
+    const meRes = await fetch(`${srv.baseUrl}/api/auth/me`, {
+      headers: { Cookie: regCookie.cookiePair },
+    });
+    assert.equal(meRes.status, 200);
+    const meData = (await meRes.json()) as { user: { uid: string; email: string } };
+    assert.equal(meData.user.email, email);
+
     const patchRes = await fetch(`${srv.baseUrl}/api/auth/profile`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regData.token}`,
+        Cookie: regCookie.cookiePair,
       },
       body: JSON.stringify({ displayName: 'Aarav Studio' }),
     });
     assert.equal(patchRes.status, 200);
     const patchData = (await patchRes.json()) as { user: { displayName: string } };
     assert.equal(patchData.user.displayName, 'Aarav Studio');
+    const refreshedCookie = extractSessionCookie(patchRes).cookiePair || regCookie.cookiePair;
+
+    // Logout clears cookie
+    const logoutRes = await fetch(`${srv.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: refreshedCookie },
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.match(logoutRes.headers.get('set-cookie') || '', /Max-Age=0/i);
+
+    // Re-login returns fresh HttpOnly cookie
+    const loginRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'secret-password-1' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginCookie = extractSessionCookie(loginRes);
+    assert.ok(loginCookie.cookiePair);
 
     // Clean up test account
     const delRes = await fetch(`${srv.baseUrl}/api/auth/account`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${regData.token}` },
+      headers: { Cookie: loginCookie.cookiePair },
     });
     assert.equal(delRes.status, 200);
   } finally {
@@ -76,7 +139,7 @@ test('Built-in Studio Auth register, login, profile update, password check, and 
   }
 });
 
-test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-use verification, and issue valid JWTs', async () => {
+test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-use verification, and issue HttpOnly session cookies', async () => {
   const srv = await startTestServer();
   try {
     // Reject invalid mobile format
@@ -118,7 +181,7 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
     });
     assert.equal(failVerify.status, 401);
 
-    // Correct Email OTP must succeed & issue HS256 token
+    // Correct Email OTP must succeed & set HttpOnly session cookie
     const okEmailVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -130,13 +193,22 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       }),
     });
     assert.equal(okEmailVerify.status, 200);
+    const emailCookie = extractSessionCookie(okEmailVerify);
+    assert.ok(emailCookie.cookiePair);
+    assert.match(emailCookie.headerText, /HttpOnly/i);
+    assert.ok(verifyStudioJwt(emailCookie.rawToken));
+
     const emailSession = (await okEmailVerify.json()) as {
       user: { uid: string; email: string; displayName: string; verifiedVia: string };
-      token: string;
     };
     assert.equal(emailSession.user.displayName, 'Maya Lens');
     assert.equal(emailSession.user.verifiedVia, 'email_otp');
-    assert.ok(verifyStudioJwt(emailSession.token));
+
+    // /me succeeds with OTP HttpOnly cookie
+    const meEmailRes = await fetch(`${srv.baseUrl}/api/auth/me`, {
+      headers: { Cookie: emailCookie.cookiePair },
+    });
+    assert.equal(meEmailRes.status, 200);
 
     // Replay with the same Email OTP challenge must fail (single-use)
     const replayRes = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
@@ -153,7 +225,7 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
     // Clean up email OTP account
     await fetch(`${srv.baseUrl}/api/auth/account`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${emailSession.token}` },
+      headers: { Cookie: emailCookie.cookiePair },
     });
 
     // 2) Mobile OTP round-trip
@@ -182,17 +254,20 @@ test('Email OTP and Mobile OTP enforce validation, wrong-code rejection, single-
       }),
     });
     assert.equal(okSmsVerify.status, 200);
+    const smsCookie = extractSessionCookie(okSmsVerify);
+    assert.ok(smsCookie.cookiePair);
+    assert.match(smsCookie.headerText, /HttpOnly/i);
+    assert.ok(verifyStudioJwt(smsCookie.rawToken));
+
     const smsSession = (await okSmsVerify.json()) as {
       user: { uid: string; phoneNumber: string; displayName: string; verifiedVia: string };
-      token: string;
     };
     assert.equal(smsSession.user.phoneNumber, phoneTarget);
     assert.equal(smsSession.user.verifiedVia, 'phone_otp');
-    assert.ok(verifyStudioJwt(smsSession.token));
 
     await fetch(`${srv.baseUrl}/api/auth/account`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${smsSession.token}` },
+      headers: { Cookie: smsCookie.cookiePair },
     });
   } finally {
     await srv.close();

@@ -1,6 +1,6 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import type { AuthenticatedRequest } from '../middleware/auth.js';
+import { SESSION_COOKIE_NAME, type AuthenticatedRequest } from '../middleware/auth.js';
 import {
   changeStudioUserPassword,
   deleteStudioUser,
@@ -9,10 +9,48 @@ import {
   registerStudioUser,
   updateStudioUserName,
   upsertOtpStudioUser,
+  verifyFirebaseGoogleIdToken,
 } from '../services/localAuthService.js';
 import { issueOtpChallenge, verifyOtpChallenge } from '../services/otpService.js';
 
 export const authRouter = Router();
+
+const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
+
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.split(',')[0].trim() === 'https') return true;
+  return false;
+}
+
+function setSessionCookie(req: Request, res: Response, token: string): void {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${SESSION_MAX_AGE_SEC}`,
+  ];
+  if (isSecureRequest(req)) {
+    parts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (isSecureRequest(req)) {
+    parts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
 
 const otpSendSchema = z.object({
   channel: z.enum(['email', 'phone']),
@@ -35,6 +73,10 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   email: z.string().trim().email().max(160),
   password: z.string().min(6).max(128),
+});
+
+const firebaseAuthSchema = z.object({
+  idToken: z.string().min(20).max(8192),
 });
 
 const renameSchema = z.object({
@@ -81,7 +123,8 @@ authRouter.post('/otp/verify', (req, res) => {
       target: verified.target,
       displayName: parsed.data.displayName,
     });
-    res.json(session);
+    setSessionCookie(req, res, session.token);
+    res.json({ user: session.user });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Verification failed.';
     const status = /too many|locked/i.test(message) ? 429 : 401;
@@ -98,7 +141,8 @@ authRouter.post('/register', (req, res) => {
 
   try {
     const session = registerStudioUser(parsed.data);
-    res.status(201).json(session);
+    setSessionCookie(req, res, session.token);
+    res.status(201).json({ user: session.user });
   } catch (err) {
     res.status(409).json({ error: err instanceof Error ? err.message : 'Unable to create account.' });
   }
@@ -113,27 +157,45 @@ authRouter.post('/login', (req, res) => {
 
   try {
     const session = loginStudioUser(parsed.data);
-    res.json(session);
+    setSessionCookie(req, res, session.token);
+    res.json({ user: session.user });
   } catch (err) {
     res.status(401).json({ error: err instanceof Error ? err.message : 'Invalid credentials.' });
   }
 });
 
+authRouter.post('/firebase', async (req, res) => {
+  const parsed = firebaseAuthSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid Google identity token required.' });
+    return;
+  }
+
+  try {
+    const session = await verifyFirebaseGoogleIdToken(parsed.data.idToken);
+    setSessionCookie(req, res, session.token);
+    res.json({ user: session.user });
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : 'Google sign-in verification failed.' });
+  }
+});
+
+authRouter.post('/logout', (req, res) => {
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
 authRouter.get('/me', (req: AuthenticatedRequest, res) => {
-  if (!req.userId) {
+  if (!req.userId || !req.verifiedUser) {
     res.status(401).json({ error: 'Not authenticated.' });
     return;
   }
-  const user = getStudioUserById(req.userId);
-  if (!user) {
-    res.status(404).json({ error: 'Studio account record not found on this instance.' });
-    return;
-  }
+  const user = getStudioUserById(req.userId) || req.verifiedUser;
   res.json({ user });
 });
 
 authRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
-  if (!req.userId) {
+  if (!req.userId || !req.verifiedUser) {
     res.status(401).json({ error: 'Authentication required.' });
     return;
   }
@@ -142,12 +204,13 @@ authRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
     res.status(400).json({ error: 'Display name must be between 1 and 60 characters.' });
     return;
   }
-  const updated = updateStudioUserName(req.userId, parsed.data.displayName);
+  const updated = updateStudioUserName(req.userId, parsed.data.displayName, req.verifiedUser);
   if (!updated) {
     res.status(404).json({ error: 'Studio account not found.' });
     return;
   }
-  res.json(updated);
+  setSessionCookie(req, res, updated.token);
+  res.json({ user: updated.user });
 });
 
 authRouter.post('/change-password', (req: AuthenticatedRequest, res) => {
@@ -182,5 +245,6 @@ authRouter.delete('/account', (req: AuthenticatedRequest, res) => {
     return;
   }
   const deleted = deleteStudioUser(req.userId);
+  clearSessionCookie(req, res);
   res.json({ deleted });
 });

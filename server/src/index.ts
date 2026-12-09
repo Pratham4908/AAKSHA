@@ -17,6 +17,7 @@ import { placesRouter } from './routes/places.js';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     helmet({
@@ -27,7 +28,7 @@ export function createApp() {
   app.use(
     cors({
       origin: env.CLIENT_ORIGIN.split(',').map((s) => s.trim()),
-      credentials: false,
+      credentials: true,
     })
   );
 

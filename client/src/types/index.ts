@@ -203,8 +203,8 @@ export interface StudioUser {
   email: string | null;
   phoneNumber?: string | null;
   displayName: string | null;
-  verifiedVia?: 'firebase' | 'password' | 'email_otp' | 'phone_otp';
-  provider: 'firebase' | 'local_studio';
+  verifiedVia?: 'password' | 'email_otp' | 'phone_otp' | 'google';
+  provider: 'local_studio';
 }
 
 export interface CoachingSessionRecord {
