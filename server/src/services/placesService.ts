@@ -52,6 +52,15 @@ const THEME_TIPS: Record<SpotTheme, string> = {
   architecture: 'Step back and align verticals straight; try a low upward angle for dramatic symmetry.',
 };
 
+const THEME_BOOST_RE: Record<SpotTheme, RegExp> = {
+  all: /./,
+  portraits: /\b(garden|park|plaza|courtyard|bridge|palace|gate|museum|baoli|promenade|lake|gurudwara|temple|monument)\b/i,
+  nature: /\b(garden|park|lake|sanctuary|reserve|forest|botanical|ridge|hill|falls|water|river|zoo|island|nature)\b/i,
+  sunset: /\b(lake|point|viewpoint|fort|bridge|beach|marine|promenade|tower|ridge|hill|ghat|riverfront|gate|sunset)\b/i,
+  street: /\b(bazaar|market|chowk|marg|place|square|circle|arcade|plaza|alley|lane|bridge|gate|street|hub)\b/i,
+  architecture: /\b(temple|mosque|masjid|gurudwara|church|cathedral|tomb|fort|palace|mahal|museum|memorial|monument|gate|arch|observatory|minar|house|hall|parliament|court)\b/i,
+};
+
 const NON_PHOTOGENIC_RE =
   /\b(attack|bombing|murder|riot|massacre|election|constituency|ministry|department of|legislative|parliament|rajya sabha|lok sabha|supreme court|high court|district court|metro station|railway station|bus stand|hospital|clinic|medical college|capital city|airport|secretariat|communist party|bharatiya janata|indian national congress|political party|embassy|high commission|consulate|police station|headquarters|municipal corporation|commissioner|bureau)\b/i;
 
@@ -401,11 +410,17 @@ async function searchFreeSpots(params: {
     }
   }
 
+  const themeRegex = THEME_BOOST_RE[params.theme] || THEME_BOOST_RE.all;
   return Array.from(merged.values())
     .sort((a, b) => {
-      const rank = (s: PhotoSpot) =>
-        (s.photoUrl ? 20 : 0) + (s.id.startsWith('wd-') ? 10 : s.id.startsWith('commons-') ? 5 : 0);
-      const diff = rank(b) - rank(a);
+      const scoreSpot = (s: PhotoSpot) => {
+        const photoScore = s.photoUrl ? 30 : 0;
+        const themeMatch =
+          params.theme !== 'all' && themeRegex.test(`${s.name} ${s.address} ${s.category}`) ? 20 : 0;
+        const sourceScore = s.id.startsWith('wd-') ? 12 : s.id.startsWith('commons-') ? 6 : 4;
+        return photoScore + themeMatch + sourceScore;
+      };
+      const diff = scoreSpot(b) - scoreSpot(a);
       return diff !== 0 ? diff : a.distanceMeters - b.distanceMeters;
     })
     .slice(0, 14);
